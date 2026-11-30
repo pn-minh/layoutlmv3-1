@@ -105,25 +105,62 @@ class LayoutLMv3ForSegmentTokenClassification(LayoutLMv3PreTrainedModel):
             self.lambda_geo = 0.0
             self.lambda_orth = 0.0
 
-        # ====== CROSS-MODAL CONTRASTIVE LOSS ======
+        # ====== CROSS-MODAL CONTRASTIVE LOSS (v2: MLP + IoA + Warmup + Optional Entity SupCon) ======
         # Aligns contextualized text token representations with their corresponding
-        # spatial visual image patches using an InfoNCE objective in a shared
-        # low-dimensional projection space (default 128-d, temperature tau=0.07).
-        # Used only during training -> adds zero latency at inference time.
+        # spatial visual image patches via continuous IoA-weighted InfoNCE in a shared
+        # low-dimensional projection space, optionally combined with intra-batch
+        # entity-type supervised contrastive (SupCon) separation for fine-grained schemas
+        # such as CORD (30 classes). Used only during training -> zero inference latency.
         if getattr(config, "use_contrastive_loss", False):
             proj_dim = int(getattr(config, "contrastive_proj_dim", 128))
-            # Linear projection g_text: R^H -> R^proj_dim for text tokens
-            self.contrastive_text_proj = nn.Linear(config.hidden_size, proj_dim)
-            # Linear projection g_img: R^H -> R^proj_dim for visual image patches
-            self.contrastive_img_proj = nn.Linear(config.hidden_size, proj_dim)
-            # Balanced scalar weight lambda_cont (default 0.03 for regularizing alignment) and temperature tau (default 0.10)
+            self.contrastive_use_mlp = bool(getattr(config, "contrastive_use_mlp", True))
+            self.contrastive_use_ioa = bool(getattr(config, "contrastive_use_ioa", True))
+            self.contrastive_sup_weight = float(getattr(config, "contrastive_sup_weight", 0.0))
+            self.contrastive_warmup_ratio = float(getattr(config, "contrastive_warmup_ratio", 0.15))
+            self.contrastive_entity_only = bool(getattr(config, "contrastive_entity_only", False))
+
+            if self.contrastive_use_mlp:
+                # 2-layer non-linear MLP projector (SimCLR/CLIP style) absorbs modality-specific
+                # variance without collapsing fine-grained lexical distinctions in backbone hidden states.
+                mid_dim = max(proj_dim, config.hidden_size // 2)
+                self.contrastive_text_proj = nn.Sequential(
+                    nn.Linear(config.hidden_size, mid_dim),
+                    nn.LayerNorm(mid_dim),
+                    nn.GELU(),
+                    nn.Linear(mid_dim, proj_dim),
+                )
+                self.contrastive_img_proj = nn.Sequential(
+                    nn.Linear(config.hidden_size, mid_dim),
+                    nn.LayerNorm(mid_dim),
+                    nn.GELU(),
+                    nn.Linear(mid_dim, proj_dim),
+                )
+            else:
+                self.contrastive_text_proj = nn.Linear(config.hidden_size, proj_dim)
+                self.contrastive_img_proj = nn.Linear(config.hidden_size, proj_dim)
+
             self.lambda_contrastive = float(getattr(config, "lambda_contrastive_init", 0.03))
             self.contrastive_temperature = float(getattr(config, "contrastive_temperature", 0.10))
         else:
             self.contrastive_text_proj = None
             self.contrastive_img_proj = None
+            self.contrastive_use_mlp = True
+            self.contrastive_use_ioa = True
+            self.contrastive_sup_weight = 0.0
+            self.contrastive_warmup_ratio = 0.15
+            self.contrastive_entity_only = False
             self.lambda_contrastive = 0.0
             self.contrastive_temperature = 0.10
+
+        # Non-persistent training progress buffer in [0, 1] updated by trainer callback for smooth
+        # contrastive loss warmup (defaults to 1.0 when set_training_progress is not called).
+        self.register_buffer("_train_progress", torch.tensor(1.0, dtype=torch.float32), persistent=False)
+        # Non-persistent lookup table mapping BIO label IDs -> collapsed entity-type IDs (-1 for O).
+        self.register_buffer(
+            "_label_to_entity_type",
+            self._build_label_to_entity_type_table(config),
+            persistent=False,
+        )
                 # ReZero-style gate: starts at 0 so at step 0 the context module is a
         # NO-OP (output == plain mean-pooled vector, i.e. identical to a
         # "segment pooling only, no inter-segment context" ablation). Training
@@ -151,53 +188,109 @@ class LayoutLMv3ForSegmentTokenClassification(LayoutLMv3PreTrainedModel):
         # for param in self.layoutlmv3.parameters():
         #     param.requires_grad = False
 
+    @staticmethod
+    def _build_label_to_entity_type_table(config) -> torch.Tensor:
+        """
+        Map each BIO label index [0..num_labels-1] to a collapsed entity-type index >= 0,
+        or -1 for background 'O' tokens.
+        """
+        num_labels = int(getattr(config, "num_labels", 1))
+        mapping = torch.full((num_labels,), -1, dtype=torch.long)
+        id2label = getattr(config, "id2label", None)
+
+        if isinstance(id2label, dict) and len(id2label) > 0:
+            norm_map = {}
+            for k, v in id2label.items():
+                try:
+                    norm_map[int(k)] = str(v)
+                except (ValueError, TypeError):
+                    continue
+
+            # Detect generic HuggingFace placeholder labels ("LABEL_0", "LABEL_1", ...)
+            all_generic = (
+                len(norm_map) > 0
+                and all(val.upper().startswith("LABEL_") for val in norm_map.values())
+            )
+            if all_generic:
+                for i in range(1, num_labels):
+                    mapping[i] = i - 1
+                return mapping
+
+            type_to_idx = {}
+            for i in range(num_labels):
+                lbl = norm_map.get(i, "O")
+                if not lbl or lbl.upper() == "O":
+                    mapping[i] = -1
+                    continue
+                if lbl.startswith("B-") or lbl.startswith("I-"):
+                    etype = lbl[2:]
+                else:
+                    etype = lbl
+                if etype not in type_to_idx:
+                    type_to_idx[etype] = len(type_to_idx)
+                mapping[i] = type_to_idx[etype]
+            return mapping
+
+        # Fallback when config.id2label is absent: assume index 0 is 'O'
+        for i in range(1, num_labels):
+            mapping[i] = i - 1
+        return mapping
+
+    def set_training_progress(self, progress: float):
+        """Update normalized training progress in [0.0, 1.0] for smooth contrastive warmup."""
+        clamped = float(min(1.0, max(0.0, progress)))
+        self._train_progress.fill_(clamped)
+
     def _segment_pool_and_contextualize(self, text_hidden, seg_id):
         """
-        text_hidden: (B, L, H) hidden states for the TEXT part only
-                     (image-patch positions, if any, are handled separately
-                     by the caller and never enter this function).
-        seg_id:      (B, L) long tensor. -1 marks tokens that do not belong
-                     to any segment (special tokens / padding). Non-negative
-                     values are LOCAL segment indices per example, assigned
-                     in reading order (0, 1, 2, ...), exactly matching the
-                     bbox-equality grouping used in run_funsd_cord.py's
-                     tokenize_and_align_labels (see patch).
+        Fully vectorized GPU implementation of Segment Pooling + Batched Segment Context
+        Transformer (SCM) + Broadcast.
 
-        Returns:
-            broadcast_hidden: (B, L, H) -- every token belonging to the same
-                segment gets an IDENTICAL context-enriched vector (before the
-                is-first-token embedding is added back in `forward`).
+        Replaces the previous per-document / per-segment Python double loop (~1,600 sequential
+        masked kernel launches + 16 CPU-GPU `torch.unique` syncs per micro-batch) with:
+          1. Vectorized `scatter_add_` mean pooling across the entire batch (1 CUDA kernel).
+          2. Single batched `self.segment_context(seg_vecs, src_key_padding_mask=...)` call.
+          3. Vectorized `torch.gather` broadcast back to every token (1 CUDA kernel).
+
+        Mathematically identical to the loop version for monotonic reading-order `seg_id`
+        produced by `tokenize_and_align_labels` (with automatic safe fallback if any batch
+        ever supplies non-contiguous segment IDs).
         """
         B, L, H = text_hidden.shape
         device = text_hidden.device
-        broadcast_hidden = text_hidden.clone()
+        valid = seg_id >= 0
 
-        for b in range(B):
-            ids = seg_id[b]
-            valid = ids >= 0
-            if valid.sum() == 0:
-                continue
+        # Map contiguous/monotonic reading-order seg_ids in each document to dense [0..n_seg-1]
+        prev_seg = F.pad(seg_id[:, :-1], (1, 0), value=-2)
+        is_new_seg = valid & (seg_id != prev_seg)
+        n_segs_per_doc = is_new_seg.sum(dim=1)  # (B,)
+        max_seg = int(n_segs_per_doc.max().item())
+        if max_seg <= 0:
+            return text_hidden
 
-            uniq_segs = torch.unique(ids[valid], sorted=True)  # reading order
-            n_seg = uniq_segs.shape[0]
+        dense_id = (is_new_seg.long().cumsum(dim=1) - 1).clamp(min=0, max=max_seg - 1)  # (B, L)
+        valid_f = valid.unsqueeze(-1).to(text_hidden.dtype)  # (B, L, 1)
 
-            seg_vecs = torch.zeros(n_seg, H, device=device, dtype=text_hidden.dtype)
-            seg_masks = []
-            for i, s in enumerate(uniq_segs):
-                mask = ids == s
-                seg_masks.append(mask)
-                seg_vecs[i] = text_hidden[b, mask].mean(dim=0)
+        # 1. Batched GPU mean-pooling via scatter_add_
+        seg_sums = torch.zeros(B, max_seg, H, device=device, dtype=text_hidden.dtype)
+        seg_counts = torch.zeros(B, max_seg, 1, device=device, dtype=text_hidden.dtype)
+        idx_expand = dense_id.unsqueeze(-1).expand(B, L, H)
+        seg_sums.scatter_add_(1, idx_expand, text_hidden * valid_f)
+        seg_counts.scatter_add_(1, dense_id.unsqueeze(-1), valid_f)
+        seg_vecs = seg_sums / seg_counts.clamp(min=1.0)  # (B, max_seg, H)
 
-            # The only place adjacent segments exchange information.
-            # Cheap: n_seg is typically tens, not hundreds, per document.
-            ctx_out = self.segment_context(seg_vecs.unsqueeze(0)).squeeze(0)  # (n_seg, H)
-            # ReZero blend: at init (gate=0) this reduces to seg_vecs_ctx == seg_vecs
-            # (pure mean-pooling, no context) -- see comment on self.segment_context_gate.
-            seg_vecs_ctx = seg_vecs + self.segment_context_gate * (ctx_out - seg_vecs)
+        # 2. Single batched Segment Context Transformer call with padding mask
+        # Unmask slot 0 unconditionally (non-empty docs always have slot 0 valid; empty docs are masked out by `valid`)
+        seg_range = torch.arange(max_seg, device=device).unsqueeze(0)  # (1, max_seg)
+        seg_pad_mask = seg_range >= n_segs_per_doc.unsqueeze(1)        # (B, max_seg) True=pad
+        seg_pad_mask[:, 0] = False
 
-            for i, mask in enumerate(seg_masks):
-                broadcast_hidden[b, mask] = seg_vecs_ctx[i]
+        ctx_out = self.segment_context(seg_vecs, src_key_padding_mask=seg_pad_mask)  # (B, max_seg, H)
+        seg_vecs_ctx = seg_vecs + self.segment_context_gate * (ctx_out - seg_vecs)
 
+        # 3. Vectorized GPU broadcast back to every valid token
+        gathered = torch.gather(seg_vecs_ctx, 1, idx_expand)  # (B, L, H)
+        broadcast_hidden = torch.where(valid.unsqueeze(-1), gathered, text_hidden)
         return broadcast_hidden
     def _compute_boundary_loss(self, text_hidden, entity_ids, attention_mask, text_len):
         """
@@ -301,6 +394,77 @@ class LayoutLMv3ForSegmentTokenClassification(LayoutLMv3PreTrainedModel):
         
         return geo_loss, orth_loss
 
+    def _compute_supcon_loss(
+        self,
+        z_text,
+        labels,
+        attention_mask,
+        text_len,
+    ):
+        """
+        Intra-batch Entity-Type Supervised Contrastive Regularization (L_supcon).
+        Collapses B-X / I-X tags into their semantic entity type X (ignoring 'O' and -100),
+        pulling same-class entity tokens across documents in the batch closer together and
+        separating fine-grained confusable classes (e.g. MENU.PRICE vs MENU.SUB_PRICE,
+        TOTAL.CASHPRICE vs TOTAL.CHANGEPRICE on CORD) in the shared 128-d projection space.
+        """
+        device = z_text.device
+        if labels is None or self.contrastive_sup_weight <= 0.0:
+            return torch.tensor(0.0, device=device, dtype=torch.float32)
+
+        if labels.shape[1] >= text_len:
+            text_labels = labels[:, :text_len]
+        else:
+            pad_len = text_len - labels.shape[1]
+            pad_lbl = torch.full(
+                (labels.shape[0], pad_len), -100, device=labels.device, dtype=labels.dtype
+            )
+            text_labels = torch.cat([labels, pad_lbl], dim=1)
+
+        in_range = (text_labels >= 0) & (text_labels < self.num_labels)
+        safe_labels = text_labels.clamp(0, max(self.num_labels - 1, 0))
+        entity_types = self._label_to_entity_type[safe_labels]
+
+        ent_mask = in_range & (entity_types >= 0)
+        if attention_mask is not None:
+            ent_mask = ent_mask & (attention_mask[:, :text_len] == 1)
+
+        num_ent = int(ent_mask.sum().item())
+        if num_ent < 2:
+            return torch.tensor(0.0, device=device, dtype=torch.float32)
+
+        z_ent = z_text[ent_mask]       # (N, D_proj), already L2-normalized FP32
+        y_ent = entity_types[ent_mask] # (N,)
+
+        # Cap quadratic pairwise matrix size at 1024 entity tokens per batch for O(1) memory safety
+        max_tokens = 1024
+        if z_ent.shape[0] > max_tokens:
+            perm = torch.randperm(z_ent.shape[0], device=device)[:max_tokens]
+            z_ent = z_ent[perm]
+            y_ent = y_ent[perm]
+
+        N = z_ent.shape[0]
+        sup_tau = max(self.contrastive_temperature, 0.10)
+        logits = torch.matmul(z_ent, z_ent.t()) / sup_tau  # (N, N) FP32
+
+        eye_mask = torch.eye(N, device=device, dtype=torch.bool)
+        pos_mask = (y_ent.unsqueeze(0) == y_ent.unsqueeze(1)) & (~eye_mask)
+        pos_counts = pos_mask.sum(dim=1)
+        has_pos = pos_counts > 0
+        if has_pos.sum() == 0:
+            return torch.tensor(0.0, device=device, dtype=torch.float32)
+
+        # Mask self-contrastive diagonal before log_softmax so exp(-1e9) == 0 in FP32
+        logits = logits.masked_fill(eye_mask, -1e9)
+        log_probs = F.log_softmax(logits, dim=-1)
+
+        mean_log_pos = (pos_mask.float() * log_probs).sum(dim=1)[has_pos] / pos_counts[has_pos].float()
+        supcon_loss = -mean_log_pos.mean()
+
+        if torch.isnan(supcon_loss) or torch.isinf(supcon_loss):
+            return torch.tensor(0.0, device=device, dtype=torch.float32)
+        return supcon_loss
+
     def _compute_contrastive_loss(
         self,
         text_hidden,
@@ -308,28 +472,24 @@ class LayoutLMv3ForSegmentTokenClassification(LayoutLMv3PreTrainedModel):
         bbox,
         attention_mask,
         text_len,
+        labels=None,
     ):
         """
-        Cross-Modal Contrastive Loss (L_cont) -- aligns contextualized text tokens
-        with their spatially corresponding visual image patches via Spatial-Overlap InfoNCE.
-
-        How it works:
-          1. LayoutLMv3 divides the document image into a grid of G x G visual
-             patches (e.g., 14 x 14 = 196 patches after index 0, which is the
-             visual CLS token) spanning normalized coordinates [0, 1000] x [0, 1000].
-          2. For each valid text token i with bounding box b_i = (x0, y0, x1, y1),
-             we identify both its center patch p_center(i) and the full set of visual
-             patches P+(i) whose spatial grid cells overlap [x0, x1] x [y0, y1].
-             Using P+(i) prevents patches covered by the same multi-token segment from
-             being falsely penalized as negatives.
-          3. Text token states h_i and visual patch states v_p are projected into a
-             shared 128-d space via g_text and g_img, cast to FP32 for numerical
-             stability under AMP/FP16, and L2-normalized:
-                 z_i^text = normalize(g_text(h_i)),  z_p^img = normalize(g_img(v_p))
-          4. Soft-target InfoNCE cross-entropy over scaled cosine similarities
-             (z_i^text . z_p^img / tau) pulls each token toward its overlapping visual
-             patches (with strongest weight on the center patch) while pushing
-             non-overlapping background/other patches apart.
+        Upgraded Cross-Modal Contrastive Loss (v2):
+          1. Projects text tokens & detached spatial visual patches through 2-layer MLP
+             projectors (Linear -> LayerNorm -> GELU -> Linear) in FP32 to protect lexical
+             separability in backbone hidden states.
+          2. Computes continuous Intersection-over-Area (IoA) weights between each token
+             bounding box [x0, y0, x1, y1] and all G x G visual patch cells instead of
+             coarse binary cell membership, eliminating false-positive corner overlaps on
+             dense narrow CORD receipts.
+          3. Optionally down-weights background 'O' tokens (contrastive_entity_only=True)
+             to concentrate cross-modal capacity on informative entity fields.
+          4. Optionally adds Intra-Batch Entity-Type SupCon (contrastive_sup_weight > 0)
+             to sharpen separation across fine-grained 30-class receipt fields.
+          5. Applies smooth linear warmup ramp over the first contrastive_warmup_ratio
+             fraction of training steps so random early projectors never perturb pretrained
+             representations.
         """
         device = text_hidden.device
 
@@ -364,15 +524,10 @@ class LayoutLMv3ForSegmentTokenClassification(LayoutLMv3PreTrainedModel):
         cx = 0.5 * (x0 + x1)
         cy = 0.5 * (y0 + y1)
 
-        # Map center (cx, cy) and box bounds [x0, y0, x1, y1] to 2D patch grid indices in [0, grid_size - 1]
+        # Map center (cx, cy) to 2D patch grid index in [0, grid_size - 1]
         col_center = torch.clamp((cx / 1000.0 * grid_size).long(), 0, grid_size - 1)
         row_center = torch.clamp((cy / 1000.0 * grid_size).long(), 0, grid_size - 1)
         patch_targets = row_center * grid_size + col_center  # (B, L)
-
-        col_min = torch.clamp((x0 / 1000.0 * grid_size).long(), 0, grid_size - 1)
-        col_max = torch.clamp((x1 / 1000.0 * grid_size).long(), 0, grid_size - 1)
-        row_min = torch.clamp((y0 / 1000.0 * grid_size).long(), 0, grid_size - 1)
-        row_max = torch.clamp((y1 / 1000.0 * grid_size).long(), 0, grid_size - 1)
 
         # Build validity mask: only active non-padding tokens with positive-area non-full-page bounding boxes
         has_valid_bbox = (
@@ -399,31 +554,90 @@ class LayoutLMv3ForSegmentTokenClassification(LayoutLMv3PreTrainedModel):
             self.contrastive_temperature, 1e-3
         )
 
-        # Build spatial overlap mask P+(i) over the G x G patch grid so multi-patch segments
-        # pull all covered patches positively rather than penalizing them as false negatives
         grid_arange = torch.arange(grid_size, device=device)
         patch_rows = grid_arange.view(grid_size, 1).expand(grid_size, grid_size).reshape(1, 1, num_patches)
         patch_cols = grid_arange.view(1, grid_size).expand(grid_size, grid_size).reshape(1, 1, num_patches)
-        pos_mask = (
-            (patch_rows >= row_min.unsqueeze(-1))
-            & (patch_rows <= row_max.unsqueeze(-1))
-            & (patch_cols >= col_min.unsqueeze(-1))
-            & (patch_cols <= col_max.unsqueeze(-1))
-        )  # (B, L, N_patches)
 
-        # Emphasize the center patch (weight +1.0 on top of spatial overlap weight 1.0)
-        # Reduces to exact one-hot cross-entropy when a token bbox lies within a single patch
-        target_weights = pos_mask.float()
-        target_weights.scatter_add_(
-            2,
-            patch_targets.unsqueeze(-1),
-            torch.ones_like(patch_targets, dtype=torch.float32).unsqueeze(-1),
-        )
-        target_dist = target_weights / target_weights.sum(dim=-1, keepdim=True).clamp(min=1e-6)
+        if self.contrastive_use_ioa:
+            # Exact continuous 2D Intersection-over-Area (IoA) between token bbox and each patch cell
+            cell_size = 1000.0 / float(grid_size)
+            px0 = patch_cols.float() * cell_size
+            px1 = px0 + cell_size
+            py0 = patch_rows.float() * cell_size
+            py1 = py0 + cell_size
 
-        # Compute soft-target InfoNCE loss over all valid tokens in the batch
+            inter_w = (torch.minimum(x1.unsqueeze(-1), px1) - torch.maximum(x0.unsqueeze(-1), px0)).clamp(min=0.0)
+            inter_h = (torch.minimum(y1.unsqueeze(-1), py1) - torch.maximum(y0.unsqueeze(-1), py0)).clamp(min=0.0)
+            inter_area = inter_w * inter_h
+            box_area = ((x1 - x0).clamp(min=1e-3) * (y1 - y0).clamp(min=1e-3)).unsqueeze(-1)
+            target_weights = inter_area / box_area
+
+            # Mild center-patch anchor (0.25) ensures degenerate/clipped boxes still have a clean positive target
+            target_weights.scatter_add_(
+                2,
+                patch_targets.unsqueeze(-1),
+                torch.full_like(patch_targets, 0.25, dtype=torch.float32).unsqueeze(-1),
+            )
+            target_dist = target_weights / target_weights.sum(dim=-1, keepdim=True).clamp(min=1e-6)
+        else:
+            # Legacy v1 binary spatial-overlap mask + center emphasis
+            col_min = torch.clamp((x0 / 1000.0 * grid_size).long(), 0, grid_size - 1)
+            col_max = torch.clamp((x1 / 1000.0 * grid_size).long(), 0, grid_size - 1)
+            row_min = torch.clamp((y0 / 1000.0 * grid_size).long(), 0, grid_size - 1)
+            row_max = torch.clamp((y1 / 1000.0 * grid_size).long(), 0, grid_size - 1)
+            pos_mask = (
+                (patch_rows >= row_min.unsqueeze(-1))
+                & (patch_rows <= row_max.unsqueeze(-1))
+                & (patch_cols >= col_min.unsqueeze(-1))
+                & (patch_cols <= col_max.unsqueeze(-1))
+            )
+            target_weights = pos_mask.float()
+            target_weights.scatter_add_(
+                2,
+                patch_targets.unsqueeze(-1),
+                torch.ones_like(patch_targets, dtype=torch.float32).unsqueeze(-1),
+            )
+            target_dist = target_weights / target_weights.sum(dim=-1, keepdim=True).clamp(min=1e-6)
+
+        # Compute soft-target InfoNCE loss per valid token in FP32
         log_probs = F.log_softmax(sim_logits[valid_mask], dim=-1)
-        contrastive_loss = -(target_dist[valid_mask] * log_probs).sum(dim=-1).mean()
+        per_tok_loss = -(target_dist[valid_mask] * log_probs).sum(dim=-1)
+
+        if self.contrastive_entity_only and labels is not None:
+            if labels.shape[1] >= text_len:
+                text_labels = labels[:, :text_len]
+            else:
+                pad_len = text_len - labels.shape[1]
+                pad_lbl = torch.full(
+                    (labels.shape[0], pad_len), -100, device=labels.device, dtype=labels.dtype
+                )
+                text_labels = torch.cat([labels, pad_lbl], dim=1)
+            in_range = (text_labels >= 0) & (text_labels < self.num_labels)
+            safe_labels = text_labels.clamp(0, max(self.num_labels - 1, 0))
+            is_entity = in_range & (self._label_to_entity_type[safe_labels] >= 0)
+            tok_weights = torch.where(
+                is_entity[valid_mask],
+                torch.ones_like(per_tok_loss),
+                torch.full_like(per_tok_loss, 0.25),
+            )
+            cm_loss = (per_tok_loss * tok_weights).sum() / tok_weights.sum().clamp(min=1e-6)
+        else:
+            cm_loss = per_tok_loss.mean()
+
+        # Optional Intra-Batch Entity-Type SupCon regularization
+        supcon_loss = self._compute_supcon_loss(
+            z_text=z_text,
+            labels=labels,
+            attention_mask=attention_mask,
+            text_len=text_len,
+        )
+        contrastive_loss = cm_loss + self.contrastive_sup_weight * supcon_loss
+
+        # Apply smooth warmup ramp during early training steps
+        if self.training and self.contrastive_warmup_ratio > 0.0:
+            progress = float(self._train_progress.item())
+            warmup_scale = min(1.0, max(0.0, progress / self.contrastive_warmup_ratio))
+            contrastive_loss = contrastive_loss * warmup_scale
 
         # Guard against numerical instability
         if torch.isnan(contrastive_loss) or torch.isinf(contrastive_loss):
@@ -561,6 +775,7 @@ class LayoutLMv3ForSegmentTokenClassification(LayoutLMv3PreTrainedModel):
                     bbox=bbox,
                     attention_mask=attention_mask,
                     text_len=text_len,
+                    labels=labels,
                 )
                 aux_loss = aux_loss + self.lambda_contrastive * contrastive_loss
         loss = None

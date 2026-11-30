@@ -170,7 +170,7 @@ def main():
 
         output[dataset_name] = {}
         for variant in ["base", "large"]:
-            for mode in ["baseline", "full", "contrastive"]:
+            for mode in ["baseline", "full", "contrastive", "contrastive_v2_best"]:
                 seed_analyses = []
                 for seed in [42, 123, 1993]:
                     pred_file = os.path.join(

@@ -42,6 +42,9 @@ def benchmark_config(variant: str, mode: str, num_warmup: int = 10, num_iters: i
         lambda_contrastive_init=0.03,
         contrastive_proj_dim=128,
         contrastive_temperature=0.10,
+        contrastive_use_mlp=is_full,
+        contrastive_use_ioa=is_full,
+        contrastive_sup_weight=0.50 if is_full else 0.0,
     )
 
     model_cls = LayoutLMv3ForSegmentTokenClassification if is_full else LayoutLMv3ForTokenClassification
@@ -51,19 +54,28 @@ def benchmark_config(variant: str, mode: str, num_warmup: int = 10, num_iters: i
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
 
     B, L = 1, 256
+    IMAGE_LEN = 197
     input_ids = torch.randint(0, 1000, (B, L), device=device)
     bbox = torch.zeros((B, L, 4), dtype=torch.long, device=device)
     bbox[:, :, 2] = 200
     bbox[:, :, 3] = 200
-    attention_mask = torch.ones((B, L), dtype=torch.long, device=device)
+    attention_mask = torch.ones((B, L + IMAGE_LEN), dtype=torch.long, device=device)
     images = torch.randn((B, 3, 224, 224), device=device)
-    labels = torch.randint(0, 7, (B, L), dtype=torch.long, device=device)
+    labels = torch.cat(
+        [
+            torch.randint(0, 7, (B, L), dtype=torch.long, device=device),
+            torch.full((B, IMAGE_LEN), -100, dtype=torch.long, device=device),
+        ],
+        dim=1,
+    )
 
     extra_kwargs = {}
     if is_full:
-        extra_kwargs["segment_ids"] = torch.arange(L, device=device).unsqueeze(0) // 4
+        extra_kwargs["seg_id"] = torch.arange(L, device=device).unsqueeze(0) // 4
         extra_kwargs["line_ids"] = torch.arange(L, device=device).unsqueeze(0) // 4
         extra_kwargs["block_ids"] = torch.arange(L, device=device).unsqueeze(0) // 16
+        extra_kwargs["column_ids"] = torch.zeros((B, L), dtype=torch.long, device=device)
+        extra_kwargs["entity_ids"] = torch.arange(L, device=device).unsqueeze(0) // 4
 
     # 1. Inference Latency & Peak Inference VRAM (Batch Size = 1, FP16)
     model.eval()

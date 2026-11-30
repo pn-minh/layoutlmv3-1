@@ -51,9 +51,14 @@ class LayoutLMv3Config(BertConfig):
         use_token_segment: bool = True,
         # Toggle Cross-Modal Contrastive Loss aligning text tokens with visual image patches
         use_contrastive_loss: bool = False,
-        lambda_contrastive_init: float = 0.1,
+        lambda_contrastive_init: float = 0.03,
         contrastive_proj_dim: int = 128,
-        contrastive_temperature: float = 0.07,
+        contrastive_temperature: float = 0.10,
+        contrastive_use_mlp: bool = True,
+        contrastive_use_ioa: bool = True,
+        contrastive_sup_weight: float = 0.0,
+        contrastive_warmup_ratio: float = 0.15,
+        contrastive_entity_only: bool = False,
         **kwargs
     ):
         """Constructs RobertaConfig."""
@@ -92,3 +97,8 @@ class LayoutLMv3Config(BertConfig):
         self.lambda_contrastive_init = lambda_contrastive_init
         self.contrastive_proj_dim = contrastive_proj_dim
         self.contrastive_temperature = contrastive_temperature
+        self.contrastive_use_mlp = contrastive_use_mlp
+        self.contrastive_use_ioa = contrastive_use_ioa
+        self.contrastive_sup_weight = contrastive_sup_weight
+        self.contrastive_warmup_ratio = contrastive_warmup_ratio
+        self.contrastive_entity_only = contrastive_entity_only

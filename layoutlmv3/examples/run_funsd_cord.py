@@ -1,5 +1,7 @@
 #!/usr/bin/env python
 # coding=utf-8
+import inspect
+import json
 import logging
 import os
 import sys
@@ -13,6 +15,7 @@ from datasets import ClassLabel, load_dataset, load_metric
 import transformers
 import torch
 from layoutlmft.data import DataCollatorForKeyValueExtraction
+from layoutlmft.metrics.sequence_diagnostics import compute_confusion_and_sequence_metrics
 from transformers import (
     AutoConfig,
     AutoModelForTokenClassification,
@@ -124,7 +127,7 @@ class ModelArguments:
         metadata={"help": "Enable Cross-Modal Contrastive Loss between text tokens and visual patches"}
     )
     lambda_contrastive_init: float = field(
-        default=0.1,
+        default=0.03,
         metadata={"help": "Weight (lambda_cont) for Cross-Modal Contrastive Loss"}
     )
     contrastive_proj_dim: int = field(
@@ -132,8 +135,36 @@ class ModelArguments:
         metadata={"help": "Shared projection dimension for text-image contrastive alignment"}
     )
     contrastive_temperature: float = field(
-        default=0.07,
+        default=0.10,
         metadata={"help": "InfoNCE temperature parameter (tau) for Cross-Modal Contrastive Loss"}
+    )
+    contrastive_use_mlp: bool = field(
+        default=True,
+        metadata={"help": "Use 2-layer LayerNorm+GELU MLP projectors instead of a single linear layer"}
+    )
+    contrastive_use_ioa: bool = field(
+        default=True,
+        metadata={"help": "Use continuous Intersection-over-Area (IoA) patch overlap weights instead of binary cell overlap"}
+    )
+    contrastive_sup_weight: float = field(
+        default=0.0,
+        metadata={"help": "Weight (gamma_sup) for intra-batch entity-type Supervised Contrastive regularization (SupCon)"}
+    )
+    contrastive_warmup_ratio: float = field(
+        default=0.15,
+        metadata={"help": "Fraction of training steps over which contrastive loss ramps linearly from 0 to 1"}
+    )
+    contrastive_entity_only: bool = field(
+        default=False,
+        metadata={"help": "Down-weight background 'O' tokens (0.25x) in cross-modal InfoNCE loss"}
+    )
+    contrastive_lr: float = field(
+        default=1e-4,
+        metadata={"help": "Dedicated learning rate for contrastive projection heads (gentler than SCM/classifier head_lr)"}
+    )
+    head_lr: float = field(
+        default=5e-4,
+        metadata={"help": "Learning rate for newly initialized non-backbone task/SCM/boundary heads"}
     )
 
 
@@ -225,6 +256,17 @@ class DataTrainingArguments:
     second_interpolation: str = field(
         default='lanczos', metadata={"help": "Interpolation for discrete vae (random, bilinear, bicubic)"})
     imagenet_default_mean_and_std: bool = field(default=False, metadata={"help": ""})
+    cache_dataset_in_vram: bool = field(
+        default=True,
+        metadata={
+            "help": "Pre-load tokenized tensors and FP16 images directly into GPU HBM2e VRAM "
+            "to eliminate Arrow float-list CPU deserialization and slow PCIe transfers on CMP 170HX."
+        },
+    )
+    skip_batch_debug: bool = field(
+        default=False,
+        metadata={"help": "Skip the initial 2-sample batch debug print during automated runs."},
+    )
 
 
 def main():
@@ -336,6 +378,8 @@ def main():
     config = AutoConfig.from_pretrained(
         model_args.config_name if model_args.config_name else model_args.model_name_or_path,
         num_labels=num_labels,
+        id2label={i: l for i, l in enumerate(label_list)},
+        label2id={l: i for i, l in enumerate(label_list)},
         finetuning_task=data_args.task_name,
         cache_dir=model_args.cache_dir,
         revision=model_args.model_revision,
@@ -353,11 +397,16 @@ def main():
         lambda_orth_init=model_args.lambda_orth_init,
         # Pass use_token_segment into config so LayoutLMv3ForSegmentTokenClassification can toggle SCM
         use_token_segment=model_args.use_token_segment,
-        # Pass Cross-Modal Contrastive Loss settings into config
+        # Pass Cross-Modal Contrastive Loss v2 settings into config
         use_contrastive_loss=model_args.use_contrastive_loss,
         lambda_contrastive_init=model_args.lambda_contrastive_init,
         contrastive_proj_dim=model_args.contrastive_proj_dim,
         contrastive_temperature=model_args.contrastive_temperature,
+        contrastive_use_mlp=model_args.contrastive_use_mlp,
+        contrastive_use_ioa=model_args.contrastive_use_ioa,
+        contrastive_sup_weight=model_args.contrastive_sup_weight,
+        contrastive_warmup_ratio=model_args.contrastive_warmup_ratio,
+        contrastive_entity_only=model_args.contrastive_entity_only,
     )
     tokenizer = AutoTokenizer.from_pretrained(
         model_args.tokenizer_name if model_args.tokenizer_name else model_args.model_name_or_path,
@@ -401,8 +450,8 @@ def main():
         )
 
     # Preprocessing the dataset
-    # Padding strategy
-    padding = "max_length" if data_args.pad_to_max_length else False
+    # Padding strategy: True = dynamic per-batch longest padding (huge speedup with group_by_length)
+    padding = "max_length" if data_args.pad_to_max_length else True
 
     if data_args.visual_embed:
         imagenet_default_mean_and_std = data_args.imagenet_default_mean_and_std
@@ -647,66 +696,221 @@ def main():
     if training_args.do_predict:
         if "test" not in datasets:
             raise ValueError("--do_predict requires a test dataset")
-        test_dataset = datasets["test"]
-        if data_args.max_test_samples is not None:
-            test_dataset = test_dataset.select(range(data_args.max_test_samples))
-        test_dataset = test_dataset.map(
-            tokenize_and_align_labels,
-            batched=True,
-            remove_columns=remove_columns,
-            num_proc=data_args.preprocessing_num_workers,
-            load_from_cache_file=not data_args.overwrite_cache,
+        if (
+            training_args.do_eval
+            and data_args.max_val_samples == data_args.max_test_samples
+        ):
+            # Eval already mapped datasets["test"] identically -> reuse to avoid duplicate preprocessing
+            test_dataset = eval_dataset
+        else:
+            test_dataset = datasets["test"]
+            if data_args.max_test_samples is not None:
+                test_dataset = test_dataset.select(range(data_args.max_test_samples))
+            test_dataset = test_dataset.map(
+                tokenize_and_align_labels,
+                batched=True,
+                remove_columns=remove_columns,
+                num_proc=data_args.preprocessing_num_workers,
+                load_from_cache_file=not data_args.overwrite_cache,
+            )
+
+    # GPU-VRAM-resident dataset cache + fast HBM2e collator for high-VRAM / narrow-PCIe GPUs (e.g. CMP 170HX 64GB)
+    use_vram_cache = (
+        bool(data_args.cache_dataset_in_vram)
+        and torch.cuda.is_available()
+        and training_args.n_gpu == 1
+    )
+
+    if use_vram_cache:
+        valid_fwd_keys = set(inspect.signature(model.forward).parameters.keys())
+        cache_device = training_args.device
+
+        class GPUCachedDataset(torch.utils.data.Dataset):
+            def __init__(self, hf_dataset, device, keep_keys, split_name=""):
+                t0 = time.time()
+                self.samples = []
+                # Use torch format once so Arrow hands back contiguous tensors instead of nested Python float lists
+                fmt_ds = hf_dataset.with_format("torch")
+                n = len(fmt_ds)
+                for idx in range(n):
+                    row = fmt_ds[idx]
+                    sample = {}
+                    for k in keep_keys:
+                        if k not in row:
+                            continue
+                        val = row[k]
+                        if k == "images":
+                            if isinstance(val, torch.Tensor):
+                                t = val.to(device=device, dtype=torch.float16, non_blocking=True)
+                            else:
+                                t = torch.tensor(val, dtype=torch.float16, device=device)
+                        else:
+                            if isinstance(val, torch.Tensor):
+                                t = val.to(device=device, dtype=torch.long, non_blocking=True)
+                            else:
+                                t = torch.tensor(val, dtype=torch.long, device=device)
+                        sample[k] = t
+                    self.samples.append(sample)
+                torch.cuda.synchronize(device)
+                vram_mb = sum(
+                    t.element_size() * t.nelement()
+                    for s in self.samples
+                    for t in s.values()
+                ) / (1024.0 * 1024.0)
+                print(
+                    f"[VRAM-CACHE] Loaded {split_name} ({n} docs) directly into {device} HBM2e: "
+                    f"{vram_mb:.1f} MB in {time.time() - t0:.2f}s",
+                    flush=True,
+                )
+
+            def __len__(self):
+                return len(self.samples)
+
+            def __getitem__(self, idx):
+                return self.samples[idx]
+
+        class GPUFastCollator:
+            def __init__(
+                self,
+                pad_token_id: int,
+                pad_to_max_length: bool = False,
+                max_length: int = 512,
+                pad_to_multiple_of: Optional[int] = 8,
+            ):
+                self.pad_token_id = int(pad_token_id)
+                self.pad_to_max_length = bool(pad_to_max_length)
+                self.max_length = int(max_length)
+                self.pad_to_multiple_of = pad_to_multiple_of
+
+            def __call__(self, features):
+                B = len(features)
+                dev = features[0]["input_ids"].device
+                raw_max = max(int(f["input_ids"].shape[0]) for f in features)
+                if self.pad_to_max_length:
+                    seq_len = self.max_length
+                else:
+                    seq_len = raw_max
+                    if self.pad_to_multiple_of:
+                        m = self.pad_to_multiple_of
+                        seq_len = ((seq_len + m - 1) // m) * m
+                    seq_len = min(self.max_length, seq_len)
+
+                batch = {}
+                keys = features[0].keys()
+                neg_one_keys = {"line_ids", "block_ids", "column_ids", "seg_id", "entity_ids"}
+
+                for k in keys:
+                    if k == "images":
+                        # Stored as FP16 in VRAM (2x smaller); cast to FP32 in HBM2e (~12us) for AMP/non-AMP safety
+                        batch["images"] = torch.stack([f["images"] for f in features], dim=0).float()
+                    elif k == "bbox":
+                        out = torch.zeros((B, seq_len, 4), dtype=torch.long, device=dev)
+                        for i, f in enumerate(features):
+                            L = min(int(f["bbox"].shape[0]), seq_len)
+                            out[i, :L] = f["bbox"][:L]
+                        batch["bbox"] = out
+                    else:
+                        if k == "input_ids":
+                            pad_val = self.pad_token_id
+                        elif k == "labels":
+                            pad_val = -100
+                        elif k in neg_one_keys:
+                            pad_val = -1
+                        else:
+                            pad_val = 0
+                        out = torch.full((B, seq_len), pad_val, dtype=torch.long, device=dev)
+                        for i, f in enumerate(features):
+                            L = min(int(f[k].shape[0]), seq_len)
+                            out[i, :L] = f[k][:L]
+                        batch[k] = out
+
+                if "images" in batch:
+                    img_size = int(batch["images"].shape[-1])
+                    image_len = (img_size // 16) * (img_size // 16) + 1
+                    if "attention_mask" in batch:
+                        vis_mask = torch.ones((B, image_len), dtype=torch.long, device=dev)
+                        batch["attention_mask"] = torch.cat([batch["attention_mask"], vis_mask], dim=1)
+                    if "labels" in batch:
+                        vis_lbl = torch.full((B, image_len), -100, dtype=torch.long, device=dev)
+                        batch["labels"] = torch.cat([batch["labels"], vis_lbl], dim=1)
+                    for nk in neg_one_keys:
+                        if nk in batch:
+                            vis_neg = torch.full((B, image_len), -1, dtype=torch.long, device=dev)
+                            batch[nk] = torch.cat([batch[nk], vis_neg], dim=1)
+
+                return batch
+
+        if training_args.do_train:
+            train_dataset = GPUCachedDataset(train_dataset, cache_device, valid_fwd_keys, split_name="train")
+        if training_args.do_eval:
+            eval_dataset = GPUCachedDataset(eval_dataset, cache_device, valid_fwd_keys, split_name="eval")
+        if training_args.do_predict:
+            if training_args.do_eval and data_args.max_val_samples == data_args.max_test_samples:
+                test_dataset = eval_dataset
+            else:
+                test_dataset = GPUCachedDataset(test_dataset, cache_device, valid_fwd_keys, split_name="test")
+
+        data_collator = GPUFastCollator(
+            pad_token_id=tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 1,
+            pad_to_max_length=data_args.pad_to_max_length,
+            max_length=512,
+            pad_to_multiple_of=8 if training_args.fp16 else None,
+        )
+        # CUDA-resident tensors must use single-process DataLoader (zero IPC / zero PCIe transfer!)
+        training_args.dataloader_num_workers = 0
+        training_args.dataloader_pin_memory = False
+    else:
+        # Standard CPU Data collator fallback
+        data_collator = DataCollatorForKeyValueExtraction(
+            tokenizer,
+            pad_to_multiple_of=8 if training_args.fp16 else None,
+            padding=padding,
+            max_length=512,
         )
 
-    # Data collator
-    data_collator = DataCollatorForKeyValueExtraction(
-        tokenizer,
-        pad_to_multiple_of=8 if training_args.fp16 else None,
-        padding=padding,
-        max_length=512,
-    )
     # ====== KIỂM TRA BATCH DATA ======
-    # Tạo data collator và dataloader để kiểm tra
-    from torch.utils.data import DataLoader
-    temp_dataloader = DataLoader(
-        train_dataset,
-        batch_size=2,
-        collate_fn=data_collator,
-        shuffle=False
-    )
-    
-    # Lấy 1 batch
-    batch = next(iter(temp_dataloader))
-    
-    # Kiểm tra các keys trong batch
-    print("=" * 50)
-    print("KEYS IN BATCH:", batch.keys())
-    print("=" * 50)
-    
-    # Kiểm tra line_ids và block_ids có tồn tại không
-    if "line_ids" in batch:
-        print(f"✅ line_ids shape: {batch['line_ids'].shape}")
-        print(f"   line_ids sample: {batch['line_ids'][0][:10]}")  # 10 token đầu
-    else:
-        print("❌ line_ids NOT FOUND in batch!")
-    
-    if "block_ids" in batch:
-        print(f"✅ block_ids shape: {batch['block_ids'].shape}")
-        print(f"   block_ids sample: {batch['block_ids'][0][:10]}")
-    else:
-        print("❌ block_ids NOT FOUND in batch!")
-    
-    # Kiểm tra seg_id có bị xóa không
-    if "seg_id" in batch:
-        print(f"✅ seg_id shape: {batch['seg_id'].shape}")
-    else:
-        print("⚠️ seg_id NOT FOUND (có thể bị xóa trong data_collator)")
-    
-    print("=" * 50)
+    if training_args.do_train and not data_args.skip_batch_debug:
+        from torch.utils.data import DataLoader
+        temp_dataloader = DataLoader(
+            train_dataset,
+            batch_size=2,
+            collate_fn=data_collator,
+            shuffle=False
+        )
+
+        # Lấy 1 batch
+        batch = next(iter(temp_dataloader))
+
+        # Kiểm tra các keys trong batch
+        print("=" * 50)
+        print("KEYS IN BATCH:", batch.keys())
+        print("=" * 50)
+
+        # Kiểm tra line_ids và block_ids có tồn tại không
+        if "line_ids" in batch:
+            print(f"✅ line_ids shape: {batch['line_ids'].shape}")
+            print(f"   line_ids sample: {batch['line_ids'][0][:10]}")  # 10 token đầu
+        else:
+            print("❌ line_ids NOT FOUND in batch!")
+
+        if "block_ids" in batch:
+            print(f"✅ block_ids shape: {batch['block_ids'].shape}")
+            print(f"   block_ids sample: {batch['block_ids'][0][:10]}")
+        else:
+            print("❌ block_ids NOT FOUND in batch!")
+
+        # Kiểm tra seg_id có bị xóa không
+        if "seg_id" in batch:
+            print(f"✅ seg_id shape: {batch['seg_id'].shape}")
+        else:
+            print("⚠️ seg_id NOT FOUND (có thể bị xóa trong data_collator)")
+
+        print("=" * 50)
     # ====== KẾT THÚC KIỂM TRA ======
 
     # Metrics
     metric = load_metric("seqeval")
+    last_eval_diagnostics = {"data": None}
 
     def compute_metrics(p):
         predictions, labels = p
@@ -723,12 +927,23 @@ def main():
         ]
 
         results = metric.compute(predictions=true_predictions, references=true_labels)
+        diag = compute_confusion_and_sequence_metrics(
+            true_labels=true_labels,
+            true_predictions=true_predictions,
+            label_list=label_list,
+            dataset_name=data_args.dataset_name or "",
+        )
+        last_eval_diagnostics["data"] = diag
+
         final_results = {
             "precision": results["overall_precision"],
             "recall": results["overall_recall"],
             "f1": results["overall_f1"],
             "accuracy": results["overall_accuracy"],
         }
+        # Merge sequence-task accuracy scalars (micro/entity/doc/exact/positional quartiles)
+        final_results.update(diag["flat_scalars"])
+
         if data_args.return_entity_level_metrics:
             # Unpack nested per-class dictionaries while preserving top-level precision/recall/f1/accuracy
             for key, value in results.items():
@@ -739,29 +954,57 @@ def main():
                     final_results[key] = value
         return final_results
     import torch
-    # Định nghĩa Trainer tùy chỉnh để tách biệt Learning Rate
+    # CustomTrainer with 3-tier LR separation (backbone / contrastive projectors / task+SCM heads)
+    # and proper LayerNorm/bias weight-decay exclusion.
     class CustomTrainer(Trainer):
         def create_optimizer(self):
             if self.optimizer is None:
-                # Nhóm 1: Các tham số thuộc backbone LayoutLMv3
-                backbone_params = [p for n, p in self.model.named_parameters() if "layoutlmv3" in n and p.requires_grad]
-                # Nhóm 2: Các tham số mới (segment_context, classifier, is_first_token_embedding, gate)
-                new_params = [p for n, p in self.model.named_parameters() if "layoutlmv3" not in n and p.requires_grad]
+                no_decay = ["bias", "LayerNorm.weight", "layer_norm.weight"]
+                wd = self.args.weight_decay
 
-                optimizer_grouped_parameters = [
-                    {"params": backbone_params, "lr": self.args.learning_rate}, # Dùng LR từ tham số truyền vào (VD: 1e-5)
-                    {"params": new_params, "lr":5e-4} # Ép cứng LR lớn hơn cho module mới
+                def split_decay(named_params):
+                    decay_p = [p for n, p in named_params if not any(nd in n for nd in no_decay)]
+                    nodecay_p = [p for n, p in named_params if any(nd in n for nd in no_decay)]
+                    return decay_p, nodecay_p
+
+                backbone_named = [
+                    (n, p) for n, p in self.model.named_parameters()
+                    if "layoutlmv3" in n and p.requires_grad
                 ]
-                
+                contrastive_named = [
+                    (n, p) for n, p in self.model.named_parameters()
+                    if "layoutlmv3" not in n and "contrastive_" in n and p.requires_grad
+                ]
+                head_named = [
+                    (n, p) for n, p in self.model.named_parameters()
+                    if "layoutlmv3" not in n and "contrastive_" not in n and p.requires_grad
+                ]
+
+                optimizer_grouped_parameters = []
+                for named_group, group_lr in [
+                    (backbone_named, self.args.learning_rate),
+                    (contrastive_named, model_args.contrastive_lr),
+                    (head_named, model_args.head_lr),
+                ]:
+                    dec, nodec = split_decay(named_group)
+                    if dec:
+                        optimizer_grouped_parameters.append(
+                            {"params": dec, "lr": group_lr, "weight_decay": wd}
+                        )
+                    if nodec:
+                        optimizer_grouped_parameters.append(
+                            {"params": nodec, "lr": group_lr, "weight_decay": 0.0}
+                        )
+
                 self.optimizer = torch.optim.AdamW(
-                    optimizer_grouped_parameters, 
+                    optimizer_grouped_parameters,
                     betas=(self.args.adam_beta1, self.args.adam_beta2),
                     eps=self.args.adam_epsilon,
                 )
             return self.optimizer
 
-    # Callback to print real-time step progress, loss, and estimated time to finish (ETA)
-    # and retain the best eval_f1 model state in system RAM without PCIe/disk checkpoint stalls
+    # Callback to print real-time step progress, loss, and estimated time to finish (ETA),
+    # drive contrastive loss warmup progress, and retain the best eval_f1 state in RAM.
     class RealTimeETACallback(TrainerCallback):
         def __init__(self):
             self.start_time = None
@@ -769,9 +1012,18 @@ def main():
             self.best_step = 0
             self.best_state_dict = None
 
-        def on_train_begin(self, args, state, control, **kwargs):
+        def on_train_begin(self, args, state, control, model=None, **kwargs):
             self.start_time = time.time()
+            target_model = model.module if hasattr(model, "module") else model
+            if target_model is not None and hasattr(target_model, "set_training_progress"):
+                target_model.set_training_progress(0.0)
             print(f"[REALTIME] Training started | max_steps={state.max_steps}", flush=True)
+
+        def on_step_begin(self, args, state, control, model=None, **kwargs):
+            target_model = model.module if hasattr(model, "module") else model
+            if target_model is not None and hasattr(target_model, "set_training_progress"):
+                progress = float(state.global_step + 1) / float(max(state.max_steps, 1))
+                target_model.set_training_progress(progress)
 
         def on_step_end(self, args, state, control, **kwargs):
             if state.global_step % 20 == 0 or state.global_step == state.max_steps:
@@ -792,11 +1044,23 @@ def main():
                 if cur_f1 >= self.best_f1:
                     self.best_f1 = cur_f1
                     self.best_step = state.global_step
-                    self.best_state_dict = {
-                        k: v.detach().cpu().clone() for k, v in model.state_dict().items()
-                    }
+                    # Keep best weights in GPU HBM2e on >=30GB GPUs (e.g. 64GB CMP 170HX) to avoid slow PCIe copies
+                    keep_on_gpu = (
+                        torch.cuda.is_available()
+                        and (torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)) >= 30.0
+                    )
+                    if keep_on_gpu:
+                        self.best_state_dict = {
+                            k: v.detach().clone() for k, v in model.state_dict().items()
+                        }
+                        loc = "GPU VRAM"
+                    else:
+                        self.best_state_dict = {
+                            k: v.detach().cpu().clone() for k, v in model.state_dict().items()
+                        }
+                        loc = "CPU RAM"
                     print(
-                        f"[BEST-RAM-CHECKPOINT] Step {self.best_step}: eval_f1={self.best_f1*100:.2f}% cached in RAM",
+                        f"[BEST-CHECKPOINT] Step {self.best_step}: eval_f1={self.best_f1*100:.2f}% cached in {loc}",
                         flush=True,
                     )
 
@@ -850,6 +1114,12 @@ def main():
         trainer.log_metrics("eval", metrics)
         trainer.save_metrics("eval", metrics)
 
+        if trainer.is_world_process_zero() and last_eval_diagnostics["data"] is not None:
+            diag_path = os.path.join(training_args.output_dir, "confusion_and_sequence_metrics.json")
+            with open(diag_path, "w", encoding="utf-8") as df:
+                json.dump(last_eval_diagnostics["data"], df, indent=2)
+            logger.info(f"Saved confusion matrix & sequence accuracy diagnostics to {diag_path}")
+
     # Predict
     if training_args.do_predict:
         logger.info("*** Predict ***")
@@ -862,16 +1132,29 @@ def main():
             [label_list[p] for (p, l) in zip(prediction, label) if l != -100]
             for prediction, label in zip(predictions, labels)
         ]
+        true_labels = [
+            [label_list[l] for (p, l) in zip(prediction, label) if l != -100]
+            for prediction, label in zip(predictions, labels)
+        ]
 
         trainer.log_metrics("test", metrics)
         trainer.save_metrics("test", metrics)
 
-        # Save predictions
+        # Save predictions and final test-set confusion matrix & sequence accuracy diagnostics
         output_test_predictions_file = os.path.join(training_args.output_dir, "test_predictions.txt")
         if trainer.is_world_process_zero():
             with open(output_test_predictions_file, "w") as writer:
                 for prediction in true_predictions:
                     writer.write(" ".join(prediction) + "\n")
+            test_diag = compute_confusion_and_sequence_metrics(
+                true_labels=true_labels,
+                true_predictions=true_predictions,
+                label_list=label_list,
+                dataset_name=data_args.dataset_name or "",
+            )
+            diag_path = os.path.join(training_args.output_dir, "confusion_and_sequence_metrics.json")
+            with open(diag_path, "w", encoding="utf-8") as df:
+                json.dump(test_diag, df, indent=2)
 
 
 def _mp_fn(index):
