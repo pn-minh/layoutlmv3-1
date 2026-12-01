@@ -3,10 +3,11 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from transformers import BatchEncoding, PreTrainedTokenizerBase
-from transformers.data.data_collator import (
-    DataCollatorMixin,
-    _torch_collate_batch,
-)
+from transformers.data.data_collator import DataCollatorMixin
+try:
+    from transformers.data.data_collator import _torch_collate_batch
+except ImportError:
+    _torch_collate_batch = None
 from transformers.file_utils import PaddingStrategy
 
 from typing import NewType

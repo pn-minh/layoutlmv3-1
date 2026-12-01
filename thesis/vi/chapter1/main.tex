@@ -22,11 +22,11 @@ Một thực thể dự đoán chỉ được tính là hoàn toàn chính xác 
 Các mô hình tiền huấn luyện tài liệu kinh điển như LayoutLM \cite{xu2020layoutlm}, LayoutLMv2 \cite{xu2021layoutlmv2} và LayoutLMv3 \cite{huang2022layoutlmv3} nhúng thông tin bố cục bằng cách tra cứu tọa độ hộp $(x_0, y_0, x_1, y_1)$ cùng kích thước $(w, h)$ vào các bảng nhúng vị trí 2D. Mặc dù cách tiếp cận này cung cấp vị trí điểm ảnh chính xác cho từng token, nó lại xem tài liệu như một mặt phẳng tọa độ rời rạc và bỏ qua \textbf{cấu trúc phân cấp logic vĩ mô} của trang văn bản:
 \begin{enumerate}
     \item \textbf{Cấu trúc dòng ngang:} Trên các tài liệu quét bị nghiêng nhẹ hoặc có khoảng cách dòng nhỏ, hai từ nằm trên cùng một dòng ngang có thể có tung độ $y$ chênh lệch nhỏ, buộc mạng tự chú ý toàn cục phải tự học quy tắc căn dòng từ dữ liệu thô.
-    \item \textbf{Cấu trúc khối cục bộ:} Các đoạn văn bản hoặc cụm trường khóa -- giá trị tạo thành từng vùng ngữ nghĩa khép kín nhưng không được phân tách tường minh trong không gian nhúng tọa độ phẳng.
+    \item \textbf{Cấu trúc khối cục bộ:} Các đoạn văn bản hoặc cụm trường khóa - giá trị tạo thành từng vùng ngữ nghĩa khép kín nhưng không được phân tách tường minh trong không gian nhúng tọa độ phẳng.
     \item \textbf{Cấu trúc cột dọc:} Trong hóa đơn bán lẻ (như bộ dữ liệu CORD) hoặc biểu mẫu đa cột (như bộ dữ liệu FUNSD), các trường cùng vai trò ngữ nghĩa (ví dụ: cột số lượng, cột đơn giá, cột thành tiền) luôn thẳng hàng theo trục dọc $x$. Khi thiếu chỉ báo cột tường minh, mô hình dễ nhầm lẫn giữa các trường số học nằm ở các cột khác nhau.
 \end{enumerate}
 
-\subsection{Hiện tượng trôi nhãn BIO và xung đột độ mịn phân đoạn -- token}
+\subsection{Hiện tượng trôi nhãn BIO và xung đột độ mịn phân đoạn - token}
 \label{sec:granularity_conflict}
 Trong các mô hình phân biệt dựa trên nền tảng LayoutLMv3, dù các token có trao đổi thông tin thông qua các lớp Transformer tự chú ý, đầu phân loại cuối cùng vẫn đưa ra quyết định dự đoán nhãn độc lập cho từng token thứ $i$ dựa trên véc-tơ ẩn $\mathbf{h}_i$. Cách thiết kế này dẫn đến hai dạng lỗi phổ biến trong thực nghiệm:
 \begin{itemize}
@@ -50,7 +50,7 @@ Nhóm phương pháp đầu tiên sử dụng trực tiếp các mô hình ngôn
 \subsubsection{Nhóm mô hình đa phương thức tiền huấn luyện nhận thức bố cục}
 Để khắc phục hạn chế của mô hình văn bản thuần túy, nhóm phương pháp thứ hai tích hợp trực tiếp tọa độ hộp giới hạn 2D và đặc trưng ảnh tài liệu vào kiến trúc Transformer:
 \begin{itemize}
-    \item \textbf{Dòng họ LayoutLM:} LayoutLM \cite{xu2020layoutlm} tiên phong bổ sung lớp nhúng vị trí 2D $(x_0, y_0, x_1, y_1)$ vào bộ mã hóa BERT. LayoutLMv2 \cite{xu2021layoutlmv2} và DocFormer \cite{appalaraju2021docformer} tích hợp thêm mạng tích chập CNN ResNeXt-FPN để trích xuất bản đồ đặc trưng thị giác kết hợp với độ lệch tự chú ý nhận thức không gian. LayoutLMv3 \cite{huang2022layoutlmv3} đơn giản hóa và thống nhất kiến trúc bằng cách thay thế hoàn toàn mạng CNN nặng nề bằng phép nhúng mảnh ảnh tuyến tính và tiền huấn luyện với mục tiêu che mặt nạ hợp nhất trên cả văn bản MLM (Masked Language Modeling), hình ảnh MIM (Masked Image Modeling) và căn chỉnh từ -- mảnh ảnh WPA (Word-Patch Alignment).
+    \item \textbf{Dòng họ LayoutLM:} LayoutLM \cite{xu2020layoutlm} tiên phong bổ sung lớp nhúng vị trí 2D $(x_0, y_0, x_1, y_1)$ vào bộ mã hóa BERT. LayoutLMv2 \cite{xu2021layoutlmv2} và DocFormer \cite{appalaraju2021docformer} tích hợp thêm mạng tích chập CNN ResNeXt-FPN để trích xuất bản đồ đặc trưng thị giác kết hợp với độ lệch tự chú ý nhận thức không gian. LayoutLMv3 \cite{huang2022layoutlmv3} đơn giản hóa và thống nhất kiến trúc bằng cách thay thế hoàn toàn mạng CNN nặng nề bằng phép nhúng mảnh ảnh tuyến tính và tiền huấn luyện với mục tiêu che mặt nạ hợp nhất trên cả văn bản MLM (Masked Language Modeling), hình ảnh MIM (Masked Image Modeling) và căn chỉnh từ - mảnh ảnh WPA (Word-Patch Alignment).
     \item \textbf{Các mô hình tăng cường cấu trúc và hình học:} StructuralLM \cite{li2021structurallm} khai thác vị trí mức ô; BROS \cite{hong2022bros} mã hóa vị trí tương đối giữa các khối văn bản trong không gian 2D; LiLT \cite{wang2022lilt} tách biệt luồng xử lý bố cục và văn bản qua cơ chế tương tác hai chiều; trong khi GeoLayoutLM \cite{luo2023geolayoutlm} và GraphLayoutLM \cite{li2023graphlayoutlm} sử dụng các ràng buộc hình học đa mức hoặc mạng đồ thị bố cục trong giaiền huấn luyện.
 \end{itemize}
 
@@ -62,7 +62,7 @@ Gần đây, các mô hình ngôn ngữ lớn đa phương thức như LayoutLLM
 \begin{enumerate}
     \item \textbf{Làm giàu không gian nhúng đầu vào:} Phân cụm các token theo cấu trúc hình học (dòng, khối, cột) và bổ sung các véc-tơ nhúng phân cấp tương ứng vào đầu vào của mạng xương sống.
     \item \textbf{Mô hình hóa ngữ cảnh mức phân đoạn:} Tổng hợp thông tin của các token trong cùng một vùng cấu trúc thành biểu diễn mức phân đoạn, cho phép các phân đoạn lân cận trao đổi thông tin theo thứ tự đọc trước khi phản hồi ngược về từng token.
-    \item \textbf{Giám sát phụ trợ về ranh giới và hình học:} Bổ sung các hàm mất mát phụ trợ (như mất mát phân định ranh giới thực thể hoặc tách biệt không gian ngữ nghĩa -- hình học) nhằm định hướng cho mạng xương sống học được các biểu diễn ẩn sắc nét hơn tại các biên chuyển tiếp thực thể.
+    \item \textbf{Giám sát phụ trợ về ranh giới và hình học:} Bổ sung các hàm mất mát phụ trợ (như mất mát phân định ranh giới thực thể hoặc tách biệt không gian ngữ nghĩa - hình học) nhằm định hướng cho mạng xương sống học được các biểu diễn ẩn sắc nét hơn tại các biên chuyển tiếp thực thể.
 \end{enumerate}
 
 \section{Bài toán đồ án}
@@ -78,5 +78,5 @@ Bài toán cụ thể mà khóa luận giải quyết được phát biểu hìn
     \item $\mathcal{S} = (s_1, s_2, \dots, s_L)$ với $s_i \in \{-1, 0, 1, \dots, K-1\}$ là chỉ số phân đoạn gán theo thứ tự đọc cho các token cùng thuộc một vùng/dòng OCR.
 \end{itemize}
 
-\noindent\textbf{Đầu ra:} Chuỗi nhãn dự đoán $\hat{\mathbf{Y}} = (\hat{y}_1, \hat{y}_2, \dots, \hat{y}_L)$ với $\hat{y}_i \in \mathcal{Y}_{\text{BIO}} = \{\text{O}\} \cup \{\text{B-}c, \text{I-}c \mid c \in \mathcal{E}\}$ sao cho tập hợp các thực thể trích xuất được (xác định bởi cả loại thực thể $c$ và đoạn vị trí bắt đầu -- kết thúc) đạt độ chính xác F1 mức thực thể và độ ổn định cao nhất trên các tập dữ liệu kiểm thử chuẩn FUNSD và CORD.
+\noindent\textbf{Đầu ra:} Chuỗi nhãn dự đoán $\hat{\mathbf{Y}} = (\hat{y}_1, \hat{y}_2, \dots, \hat{y}_L)$ với $\hat{y}_i \in \mathcal{Y}_{\text{BIO}} = \{\text{O}\} \cup \{\text{B-}c, \text{I-}c \mid c \in \mathcal{E}\}$ sao cho tập hợp các thực thể trích xuất được (xác định bởi cả loại thực thể $c$ và đoạn vị trí bắt đầu - kết thúc) đạt độ chính xác F1 mức thực thể và độ ổn định cao nhất trên các tập dữ liệu kiểm thử chuẩn FUNSD và CORD.
 

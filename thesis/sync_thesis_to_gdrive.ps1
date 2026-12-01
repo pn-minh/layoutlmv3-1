@@ -43,6 +43,8 @@ $DiagramDrawio   = Join-Path $ScriptDir "figures\heads_model_architecture_migrat
 $SlidesTex       = Join-Path $ScriptDir "presentation\weekly_update_slides.tex"
 $SlidesPdf       = Join-Path $ScriptDir "presentation\weekly_update_slides.pdf"
 $SlidesPptx      = Join-Path $ScriptDir "presentation\weekly_update_slides.pptx"
+$ScriptViMd      = Join-Path $ScriptDir "presentation\weekly_update_script_vi.md"
+$ScriptViPdf     = Join-Path $ScriptDir "presentation\weekly_update_script_vi.pdf"
 $DefensePdf      = Join-Path $ScriptDir "presentation\final_defense_slides.pdf"
 $DefensePptx     = Join-Path $ScriptDir "presentation\final_defense_slides.pptx"
 $BuildPptx       = Join-Path $ScriptDir "build_pptx.ps1"
@@ -226,9 +228,10 @@ function Sync-AllMaterials {
     $diagDrawioResp = Upload-SingleFile -FilePath $DiagramDrawio -RemoteName "Model_Architecture_Diagram.drawio"
     $diagPdfResp    = Upload-SingleFile -FilePath $DiagramPdf    -RemoteName "Model_Architecture_Diagram.pdf"
 
-    # 3. Weekly Presentation Slides (and Final Defense Presentation Slides if present)
+    # 3. Weekly Presentation Slides & Vietnamese Script (and Final Defense Presentation Slides if present)
     $slidesPdfResp  = Upload-SingleFile -FilePath $SlidesPdf  -RemoteName "Weekly_Progress_Presentation_Slides.pdf"
     $slidesPptxResp = Upload-SingleFile -FilePath $SlidesPptx -RemoteName "Weekly_Progress_Presentation_Slides.pptx" -MimeType "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    $scriptPdfResp  = Upload-SingleFile -FilePath $ScriptViPdf -RemoteName "Weekly_Progress_Presentation_Script_VI.pdf" -MimeType "application/pdf"
 
     if (Test-Path $DefensePdf) {
         Upload-SingleFile -FilePath $DefensePdf -RemoteName "Final_Thesis_Defense_Presentation_Slides.pdf" | Out-Null
@@ -240,16 +243,21 @@ function Sync-AllMaterials {
     # 4. Sync Thesis Changelog Google Doc & Clean Up Drive Folder
     Sync-ChangelogAndCleanupDrive
 
+    # 5. Also upload Markdown Vietnamese Script after cleanup so both .pdf and .md script versions remain accessible in the root folder
+    $scriptMdResp   = Upload-SingleFile -FilePath $ScriptViMd -RemoteName "Weekly_Progress_Presentation_Script_VI.md" -MimeType "text/markdown"
+
     Write-Host "`n=== Google Drive Clean Thesis Folder Summary ===" -ForegroundColor Yellow
-    if ($enResp)         { Write-Host "1. English Thesis PDF    : $($enResp.fileUrl)" -ForegroundColor Cyan }
-    if ($diagDrawioResp) { Write-Host "2. Diagram (.drawio)     : $($diagDrawioResp.fileUrl)" -ForegroundColor Cyan }
-    if ($diagPdfResp)    { Write-Host "3. Diagram (.pdf)        : $($diagPdfResp.fileUrl)" -ForegroundColor Cyan }
-    if ($slidesPdfResp)  { Write-Host "4. Weekly Slides (.pdf)  : $($slidesPdfResp.fileUrl)" -ForegroundColor Cyan }
+    if ($enResp)         { Write-Host "1. English Thesis PDF       : $($enResp.fileUrl)" -ForegroundColor Cyan }
+    if ($diagDrawioResp) { Write-Host "2. Diagram (.drawio)        : $($diagDrawioResp.fileUrl)" -ForegroundColor Cyan }
+    if ($diagPdfResp)    { Write-Host "3. Diagram (.pdf)           : $($diagPdfResp.fileUrl)" -ForegroundColor Cyan }
+    if ($slidesPdfResp)  { Write-Host "4. Weekly Slides (.pdf)     : $($slidesPdfResp.fileUrl)" -ForegroundColor Cyan }
     if ($slidesPptxResp) {
         $gslidesUrl = Get-GoogleSlidesEditUrl -DriveFileUrl $slidesPptxResp.fileUrl
-        Write-Host "5. Weekly Slides (.pptx) : $($slidesPptxResp.fileUrl)" -ForegroundColor Cyan
-        Write-Host "   Google Slides Edit    : $gslidesUrl" -ForegroundColor Green
+        Write-Host "5. Weekly Slides (.pptx)    : $($slidesPptxResp.fileUrl)" -ForegroundColor Cyan
+        Write-Host "   Google Slides Edit       : $gslidesUrl" -ForegroundColor Green
     }
+    if ($scriptPdfResp)  { Write-Host "6. Weekly Script VI (.pdf)  : $($scriptPdfResp.fileUrl)" -ForegroundColor Cyan }
+    if ($scriptMdResp)   { Write-Host "7. Weekly Script VI (.md)   : $($scriptMdResp.fileUrl)" -ForegroundColor Cyan }
     if ($enResp.folderUrl) { Write-Host "`nShared Drive Folder      : $($enResp.folderUrl)" -ForegroundColor Green }
 }
 

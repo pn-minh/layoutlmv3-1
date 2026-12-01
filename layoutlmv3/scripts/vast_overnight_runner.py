@@ -70,7 +70,8 @@ SUITE_PROFILE = os.environ.get("SUITE_PROFILE", "standard").strip().lower()
 MAX_WALLCLOCK_HOURS = float(os.environ.get("MAX_WALLCLOCK_HOURS", "11.0"))
 CELL_TIMEOUT_SEC = int(os.environ.get("CELL_TIMEOUT_SEC", "10800"))
 AUTO_DESTROY = os.environ.get("AUTO_DESTROY", "1").strip() in ("1", "true", "True", "yes")
-BASE_JOBS_PER_GPU = int(os.environ.get("BASE_JOBS_PER_GPU", "2"))
+OFFLINE_MODE = os.environ.get("OFFLINE_MODE", "0").strip() in ("1", "true", "True", "yes")
+BASE_JOBS_PER_GPU = int(os.environ.get("BASE_JOBS_PER_GPU", "1"))
 LARGE_JOBS_PER_GPU = int(os.environ.get("LARGE_JOBS_PER_GPU", "1"))
 
 WORKSPACE_DIR = Path(os.environ.get("WORKSPACE_DIR", "/workspace"))
@@ -178,6 +179,7 @@ def check_wallclock_budget() -> bool:
 
 def get_python_bin() -> str:
     candidates = [
+        "/venv/main/bin/python",
         "/workspace/miniconda3/envs/layoutlmv3/bin/python",
         "/opt/miniforge3/envs/layoutlmv3/bin/python",
         "/venv/layoutlmv3/bin/python",
@@ -278,6 +280,8 @@ def upload_to_gdrive(
     subfolder: str = GDRIVE_SUBFOLDER,
     max_retries: int = 5,
 ) -> bool:
+    if OFFLINE_MODE:
+        return True
     if not file_path.exists():
         log(f"[WARN] File does not exist for upload: {file_path}")
         return False
@@ -330,6 +334,8 @@ def _fmt_pct(mean_val: Optional[float], std_val: Optional[float]) -> str:
 
 def sync_supervisor_sheet() -> bool:
     """Push a clean multi-table tracker tab ('Supervisor Follow-Up Tracker') via Apps Script webhook."""
+    if OFFLINE_MODE:
+        return True
     rows = []
     rows.append([
         "Section", "Dataset", "Variant", "Mode", "Seeds",
@@ -481,11 +487,12 @@ def run_job_on_gpu(
     log(f"[{worker_key}] STARTING {job_id}: {label} ({dataset.upper()} | {variant} | {mode} | seeds='{seeds}')")
     log("======================================================================")
 
-    conda_activate = (
-        "source /workspace/miniconda3/etc/profile.d/conda.sh && conda activate layoutlmv3"
-        if Path("/workspace/miniconda3/etc/profile.d/conda.sh").exists()
-        else "true"
-    )
+    if Path("/workspace/miniconda3/envs/layoutlmv3/bin/python").exists():
+        conda_activate = "source /workspace/miniconda3/etc/profile.d/conda.sh && conda activate layoutlmv3"
+    elif Path("/venv/main/bin/activate").exists():
+        conda_activate = "source /venv/main/bin/activate"
+    else:
+        conda_activate = "true"
 
     base_env = {
         "CUDA_VISIBLE_DEVICES": str(gpu_id),
@@ -494,6 +501,9 @@ def run_job_on_gpu(
         "HF_HOME": "/workspace/.hf_home",
         "PYTHONUNBUFFERED": "1",
     }
+    if OFFLINE_MODE:
+        base_env["HF_HUB_OFFLINE"] = "1"
+        base_env["HF_DATASETS_OFFLINE"] = "1"
     if extra_env:
         base_env.update(extra_env)
     if job.get("env"):

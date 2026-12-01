@@ -10,7 +10,14 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 import numpy as np
-from datasets import ClassLabel, load_dataset, load_metric
+from datasets import ClassLabel, load_dataset
+from seqeval.metrics import (
+    accuracy_score as seqeval_accuracy_score,
+    classification_report as seqeval_classification_report,
+    f1_score as seqeval_f1_score,
+    precision_score as seqeval_precision_score,
+    recall_score as seqeval_recall_score,
+)
 
 import transformers
 import torch
@@ -326,13 +333,16 @@ def main():
     # Set seed before initializing model.
     set_seed(training_args.seed)
 
+    _ld_kwargs = {"cache_dir": model_args.cache_dir}
+    if "trust_remote_code" in inspect.signature(load_dataset).parameters:
+        _ld_kwargs["trust_remote_code"] = True
+
     if data_args.dataset_name == 'funsd':
-        # datasets = load_dataset("nielsr/funsd")
         import layoutlmft.data.funsd
-        datasets = load_dataset(os.path.abspath(layoutlmft.data.funsd.__file__), cache_dir=model_args.cache_dir)
+        datasets = load_dataset(os.path.abspath(layoutlmft.data.funsd.__file__), **_ld_kwargs)
     elif data_args.dataset_name == 'cord':
         import layoutlmft.data.cord
-        datasets = load_dataset(os.path.abspath(layoutlmft.data.cord.__file__), cache_dir=model_args.cache_dir)
+        datasets = load_dataset(os.path.abspath(layoutlmft.data.cord.__file__), **_ld_kwargs)
     else:
         raise NotImplementedError()
 
@@ -375,7 +385,11 @@ def main():
     # Distributed training:
     # The .from_pretrained methods guarantee that only one local process can concurrently
     # download model & vocab.
-    config = AutoConfig.from_pretrained(
+    from layoutlmft.models.layoutlmv3.configuration_layoutlmv3 import LayoutLMv3Config
+    from layoutlmft.models.layoutlmv3.modeling_layoutlmv3 import LayoutLMv3ForTokenClassification
+    from layoutlmft.models.layoutlmv3.tokenization_layoutlmv3_fast import LayoutLMv3TokenizerFast
+
+    config = LayoutLMv3Config.from_pretrained(
         model_args.config_name if model_args.config_name else model_args.model_name_or_path,
         num_labels=num_labels,
         id2label={i: l for i, l in enumerate(label_list)},
@@ -408,7 +422,7 @@ def main():
         contrastive_warmup_ratio=model_args.contrastive_warmup_ratio,
         contrastive_entity_only=model_args.contrastive_entity_only,
     )
-    tokenizer = AutoTokenizer.from_pretrained(
+    tokenizer = LayoutLMv3TokenizerFast.from_pretrained(
         model_args.tokenizer_name if model_args.tokenizer_name else model_args.model_name_or_path,
         tokenizer_file=None,  # avoid loading from a cached file of the pre-trained model in another machine
         cache_dir=model_args.cache_dir,
@@ -421,8 +435,8 @@ def main():
         # NEW: segment-level pooling + inter-segment context head.
         # See modeling_layoutlmv3_segment.py for the full design rationale.
         from layoutlmft.models.layoutlmv3.modeling_layoutlmv3_segment import (
-    LayoutLMv3ForSegmentTokenClassification,
-)
+            LayoutLMv3ForSegmentTokenClassification,
+        )
         model = LayoutLMv3ForSegmentTokenClassification.from_pretrained(
             model_args.model_name_or_path,
             from_tf=bool(".ckpt" in model_args.model_name_or_path),
@@ -432,7 +446,7 @@ def main():
             use_auth_token=True if model_args.use_auth_token else None,
         )
     else:
-        model = AutoModelForTokenClassification.from_pretrained(
+        model = LayoutLMv3ForTokenClassification.from_pretrained(
             model_args.model_name_or_path,
             from_tf=bool(".ckpt" in model_args.model_name_or_path),
             config=config,
@@ -729,11 +743,10 @@ def main():
             def __init__(self, hf_dataset, device, keep_keys, split_name=""):
                 t0 = time.time()
                 self.samples = []
-                # Use torch format once so Arrow hands back contiguous tensors instead of nested Python float lists
-                fmt_ds = hf_dataset.with_format("torch")
-                n = len(fmt_ds)
+                # Read default Arrow rows directly (100% compatible with both NumPy 1.x and NumPy 2.x)
+                n = len(hf_dataset)
                 for idx in range(n):
-                    row = fmt_ds[idx]
+                    row = hf_dataset[idx]
                     sample = {}
                     for k in keep_keys:
                         if k not in row:
@@ -743,12 +756,14 @@ def main():
                             if isinstance(val, torch.Tensor):
                                 t = val.to(device=device, dtype=torch.float16, non_blocking=True)
                             else:
-                                t = torch.tensor(val, dtype=torch.float16, device=device)
+                                arr = np.asarray(val, dtype=np.float16)
+                                t = torch.from_numpy(arr).to(device=device, non_blocking=True)
                         else:
                             if isinstance(val, torch.Tensor):
                                 t = val.to(device=device, dtype=torch.long, non_blocking=True)
                             else:
-                                t = torch.tensor(val, dtype=torch.long, device=device)
+                                arr = np.asarray(val, dtype=np.int64)
+                                t = torch.from_numpy(arr).to(device=device, non_blocking=True)
                         sample[k] = t
                     self.samples.append(sample)
                 torch.cuda.synchronize(device)
@@ -908,9 +923,30 @@ def main():
         print("=" * 50)
     # ====== KẾT THÚC KIỂM TRA ======
 
-    # Metrics
-    metric = load_metric("seqeval")
+    # Offline seqeval metrics (zero GitHub/HuggingFace network dependency; identical to load_metric('seqeval'))
     last_eval_diagnostics = {"data": None}
+
+    def _compute_seqeval_offline(predictions_list, references_list):
+        report = seqeval_classification_report(
+            references_list,
+            predictions_list,
+            output_dict=True,
+            zero_division=0,
+        )
+        scores = {}
+        for k, v in report.items():
+            if isinstance(v, dict) and k not in ("micro avg", "macro avg", "weighted avg"):
+                scores[k] = {
+                    "precision": float(v["precision"]),
+                    "recall": float(v["recall"]),
+                    "f1": float(v["f1-score"]),
+                    "number": int(v["support"]),
+                }
+        scores["overall_precision"] = float(seqeval_precision_score(references_list, predictions_list, zero_division=0))
+        scores["overall_recall"] = float(seqeval_recall_score(references_list, predictions_list, zero_division=0))
+        scores["overall_f1"] = float(seqeval_f1_score(references_list, predictions_list, zero_division=0))
+        scores["overall_accuracy"] = float(seqeval_accuracy_score(references_list, predictions_list))
+        return scores
 
     def compute_metrics(p):
         predictions, labels = p
@@ -926,7 +962,7 @@ def main():
             for prediction, label in zip(predictions, labels)
         ]
 
-        results = metric.compute(predictions=true_predictions, references=true_labels)
+        results = _compute_seqeval_offline(true_predictions, true_labels)
         diag = compute_confusion_and_sequence_metrics(
             true_labels=true_labels,
             true_predictions=true_predictions,

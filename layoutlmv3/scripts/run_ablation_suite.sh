@@ -43,7 +43,7 @@ fi
 #   - FUNSD (eff BS=16): PER_DEV_BS=16, GRAD_ACC=1 (both base & large)
 #   - CORD  (eff BS=32): PER_DEV_BS=32, GRAD_ACC=1 (both base & large)
 # Preserves exact effective batch sizes & optimization dynamics while saturating Ampere Tensor Cores!
-export PYTORCH_CUDA_ALLOC_CONF="max_split_size_mb:256"
+export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"
 if [ "$DATASET" = "funsd" ]; then
     LR="1e-5"
     PER_DEV_BS="${PER_DEV_BS_OVERRIDE:-16}"
@@ -435,7 +435,6 @@ do
         --pad_to_max_length False \
         --cache_dataset_in_vram True \
         --skip_batch_debug True \
-        --preprocessing_num_workers "${PREPROC_WORKERS:-8}" \
         --max_steps "$MAX_STEPS" \
         --save_strategy no \
         --evaluation_strategy steps \

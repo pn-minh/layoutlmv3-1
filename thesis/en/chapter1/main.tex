@@ -4,24 +4,21 @@
 \section{Background and Core Problem}
 \label{sec:intro_overview}
 
-Key Information Extraction (KIE) from Visually Rich Documents (VRDs)—including administrative questionnaires, commercial invoices, tax declarations, and retail receipts—is a core problem in Document Artificial Intelligence \cite{cui2021documentai}. Unlike standard natural language streams where semantics are governed by one-dimensional word order, VRDs encode meaning at the intersection of lexical content, two-dimensional geometric layout, and visual typography \cite{xu2020layoutlm,huang2022layoutlmv3}. Whether a numeric token represents an item count, a unit price, a tax deduction, or a grand total is determined by its column alignment, its spatial proximity to key headers, and its visual emphasis (e.g., boldface or enlarged font).
+Key Information Extraction (KIE) from Visually Rich Documents (VRDs) - including administrative questionnaires, commercial invoices, tax declarations, and retail receipts - is a core problem in Document Artificial Intelligence \cite{cui2021documentai}. Unlike standard natural language streams where semantics are governed by one-dimensional word order, VRDs encode meaning at the intersection of lexical content, two-dimensional geometric layout, and visual typography \cite{xu2020layoutlm,huang2022layoutlmv3}. Whether a numeric token represents an item count, a unit price, a tax deduction, or a grand total is determined by its column alignment, its spatial proximity to key headers, and its visual emphasis (e.g., boldface or enlarged font).
 
-Pre-trained multimodal Transformers, most notably LayoutLMv3 \cite{huang2022layoutlmv3}, unify BPE text embeddings, 2D bounding box coordinates, and linear image patch projections within a single self-attention backbone. Despite strong pre-training representations, directly fine-tuning a token-level linear classifier on top of LayoutLMv3 fails to address four concrete structural bottlenecks encountered on real-world forms and receipts:
+Pre-trained multimodal Transformers, most notably LayoutLMv3 \cite{huang2022layoutlmv3}, unify BPE text embeddings, 2D bounding box coordinates, and linear image patch projections within a single self-attention backbone. Despite strong pre-training representations, directly fine-tuning a token-level linear classifier on top of LayoutLMv3 still exhibits three main structural limitations on real-world forms and receipts:
 \begin{enumerate}
     \item \textbf{Cross-Column Coordinate Ambiguity:}
-    Baseline LayoutLMv3 embeds normalized bounding coordinates $(x_0, y_0, x_1, y_1)$ independently along each axis. Tokens located in separate vertical columns that share similar $y$-coordinates receive nearly identical vertical embeddings, while tokens in multi-row paragraphs lack explicit block grouping. Consequently, self-attention must infer reading lines, column boundaries, and logical blocks entirely from raw coordinate numbers.
+    Baseline LayoutLMv3 embeds normalized bounding coordinates $(x_0, y_0, x_1, y_1)$ as flat positions independently along each axis. Tokens located in separate vertical columns that share similar $y$-coordinates receive nearly identical vertical embeddings, while tokens in multi-row paragraphs lack explicit block grouping. Consequently, self-attention faces difficulty in determining text column coordinates and must infer reading lines, column boundaries, and logical blocks entirely from raw coordinate numbers.
 
-    \item \textbf{Intra-Segment Label Jitter and Key-Value Disconnection:}
-    Classifying each subword token independently without an explicit line-segment representation frequently causes prediction drift across multi-token phrases (e.g., switching between \texttt{I-ANSWER} and \texttt{I-QUESTION} mid-sentence). Furthermore, standalone numeric values on receipts lack intrinsic lexical cues and require inter-segment context propagation from neighboring key segments (such as \texttt{Total}, \texttt{Cash}, or \texttt{Change}).
+    \item \textbf{Intra-Segment Label Jitter and Key - Value Disconnection:}
+    Processing and classifying each subword token in isolation without an explicit line-segment representation frequently causes prediction drift across multi-token phrases (e.g., switching between \texttt{I-ANSWER} and \texttt{I-QUESTION} mid-sentence) and disconnects semantic key - value pairs across adjacent segments.
 
     \item \textbf{Intra-Line Entity Span Bleeding:}
-    In compact forms and thermal receipts, distinct semantic entities frequently appear side by side on the same horizontal reading line—for example, an inline prompt followed immediately by its value (\texttt{TO: George Baroody}) or a dense receipt row containing quantity, item name, and price. Standard token-wise cross-entropy applies no pairwise transition penalty between adjacent intra-line tokens, causing neighboring spans to merge into a single erroneous entity.
-
-    \item \textbf{Cross-Modal Representation Drift and Background Clutter:}
-    Although LayoutLMv3 incorporates Word-Patch Alignment during pre-training, downstream fine-tuning relies solely on text-token classification loss. Without continued cross-modal supervision, visual patch representations drift or attract spurious attention from scanning borders, hole-punch margins, and background watermarks \cite{wang2023aetnet,xie2026roap}. Conversely, naive symmetric contrastive objectives backpropagate noisy visual gradients into the segment classifier, destabilizing token boundaries.
+    In compact forms and thermal receipts, distinct semantic entities frequently appear side by side on the same horizontal reading line - for example, an inline prompt followed immediately by its value (\texttt{TO: George Baroody}) or a dense receipt row containing quantity, item name, and price. Standard token-wise cross-entropy applies no pairwise transition penalty between adjacent intra-line tokens, causing neighboring spans on the same line to merge into a single erroneous entity.
 \end{enumerate}
 
-The objective of my thesis is to solve these four structural failure modes within a unified, parameter-efficient architecture that requires no pre-training from scratch and adds zero latency or memory overhead at inference time.
+The objective of my thesis is to overcome these limitations - while further reinforcing cross-modal alignment between text tokens and visual patches - within a unified, structure-aware architecture that requires no training from scratch, discards all auxiliary loss heads at inference time, and adds minimal structural latency ($+2.21\text{ ms/doc}$ and $+63\text{ MB}$ VRAM on \texttt{large}).
 
 \section{Problem Formulation: Input, Output, and Objective}
 \label{sec:problem_statement}
@@ -56,7 +53,7 @@ At inference time, the model $f_{\Theta}(\mathcal{D})$ produces two hierarchical
     \begin{equation}
         \hat{\mathcal{E}} = \left\{ \big( i_{\text{start}}, \, i_{\text{end}}, \, c_k, \, \text{text}(i_{\text{start}}:i_{\text{end}}), \, \mathbf{b}_{\text{union}}(i_{\text{start}}:i_{\text{end}}) \big) \right\},
     \end{equation}
-    where each extracted tuple contains the token span boundaries, semantic category $c_k \in \mathcal{C}$, reconstructed surface string, and merged bounding box—directly serializable into JSON records for downstream database or ERP ingestion.
+    where each extracted tuple contains the token span boundaries, semantic category $c_k \in \mathcal{C}$, reconstructed surface string, and merged bounding box - directly serializable into JSON records for downstream database or ERP ingestion.
 \end{enumerate}
 
 \section{Real-World Applications}
@@ -95,11 +92,11 @@ The main contributions of my graduation thesis are summarized as follows:
     \item \textbf{Intra-Line Boundary Loss ($\mathcal{L}_{\text{bound}}$):}
     I formulate an auxiliary pairwise binary classification objective over consecutive tokens within the same reading line ($s_i = s_{i+1}$), sharpening entity transitions and cutting span boundary errors on FUNSD by $82.6\%$.
 
-    \item \textbf{Calibrated Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$):}
-    I diagnose why naive symmetric contrastive tuning degrades token boundaries on smaller backbones and resolve this conflict by aligning pre-SCM token states against detached visual patch anchors ($\text{stop-grad}$) using a spatial-overlap soft-target InfoNCE objective ($\tau = 0.10$), turning cross-modal alignment into a consistent performance gain across all model scales.
+    \item \textbf{Calibrated Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$, Contrastive v2):}
+    I diagnose why naive symmetric contrastive tuning and linear-projector contrastive v1 trail the 3-module model on receipts and resolve this conflict by aligning pre-SCM token states against detached visual patch anchors via 2-layer MLP projectors, continuous 2D Intersection-over-Area (IoA) soft-target InfoNCE ($\tau = 0.10$), 15\% linear warmup, dedicated projector LR ($10^{-4}$), and FP32 entity-type Supervised Contrastive (SupCon, $\gamma_{\text{sup}} = 1.00$) regularization.
 
-    \item \textbf{Rigorous Multi-Seed Evaluation and Ablation Study:}
-    I evaluate 24 model configurations across three random seeds ($\{42, 123, 1993\}$) on an NVIDIA A100 GPU on FUNSD and CORD. My full 4-module architecture achieves $92.12 \pm 0.14\%$ F1 on FUNSD \texttt{base} ($+2.20\%$ over baseline) and $93.35 \pm 0.18\%$ F1 on FUNSD \texttt{large} ($+2.11\%$ over baseline), while reaching $97.28 \pm 0.12\%$ and $97.62 \pm 0.08\%$ F1 on CORD \texttt{base} and \texttt{large}, respectively.
+    \item \textbf{Rigorous Multi-Seed Evaluation, Ablations, and Sequence Diagnostics:}
+    Across 3 random seeds ($\{42, 123, 1993\}$) on FUNSD and CORD (spanning a 24-cell A100 leave-one-out ablation suite and a 53-cell / 159-run dual-CMP 170HX Contrastive v2, confusion-matrix, sequence-accuracy, and hyperparameter sensitivity suite), my Full 4-Module Contrastive v2 architecture reaches $91.72 \pm 0.22\%$ F1 on FUNSD \texttt{base} ($+1.50\%$ over $90.22 \pm 0.57\%$), $93.05 \pm 0.19\%$ F1 on FUNSD \texttt{large} ($+1.49\%$ over $91.56 \pm 0.41\%$ and $+0.45\%$ over 3-module), $97.01 \pm 0.22\%$ F1 on CORD \texttt{base} ($+0.74\%$ over $96.27 \pm 0.20\%$, cutting \texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN} confusion by $32\%$ and lifting $7+$ token spans from $69.05\%$ to $100.0\%$), and $97.29 \pm 0.07\%$ F1 on CORD \texttt{large} ($+0.35\%$ over $96.94 \pm 0.45\%$ with $6.4\times$ lower variance; $97.49 \pm 0.25\%$ with 3-module).
 \end{enumerate}
 
 \section{Thesis Structure}
@@ -108,7 +105,7 @@ The main contributions of my graduation thesis are summarized as follows:
 The remainder of this thesis is organized as follows:
 \begin{itemize}
     \item \textbf{Chapter~\ref{chap:related_works}:} Reviews multimodal document representation, 2D spatial-aware attention, the LayoutLM architecture family, and related structural and contrastive tuning methods.
-    \item \textbf{Chapter~\ref{chap:methodology}:} Details the mathematical formulation and architectural design of HPE, SCM, Intra-Line Boundary Loss, and calibrated Cross-Modal Contrastive Loss.
-    \item \textbf{Chapter~\ref{chap:live experiments}:} Describes the experimental setup, dataset properties, contrastive calibration analysis, multi-seed benchmark results, 24-configuration leave-one-out ablation studies, and qualitative boundary error analysis.
+    \item \textbf{Chapter~\ref{chap:methodology}:} Details the mathematical formulation and architectural design of HPE, SCM, Intra-Line Boundary Loss, and upgraded Cross-Modal Contrastive Loss (Contrastive v2).
+    \item \textbf{Chapter~\ref{chap:live experiments}:} Presents the experimental protocols, Contrastive v2 screening and multi-seed benchmark results, leave-one-out ablations, confusion matrix and accuracy-across-sequence-task diagnostics, expanded 3-seed hyperparameter sensitivity sweeps, sample efficiency, span-length analysis, and latency/VRAM profiling.
     \item \textbf{Chapter~\ref{chap:conclusion}:} Summarizes the thesis findings, analyzes current limitations, and proposes future research directions.
 \end{itemize}

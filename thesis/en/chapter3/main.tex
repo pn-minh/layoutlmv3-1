@@ -4,15 +4,15 @@
 \section{Overview of the Proposed Architecture}
 \label{sec:method_overview}
 
-To resolve the four structural failure modes of baseline LayoutLMv3 identified in Chapter~\ref{chap:introduction}—cross-column coordinate ambiguity, intra-segment label jitter, intra-line span bleeding, and cross-modal representation drift—I design a structure-aware architecture comprising four complementary components:
+To resolve the four structural failure modes of baseline LayoutLMv3 identified in Chapter~\ref{chap:introduction} - cross-column coordinate ambiguity, intra-segment label jitter, intra-line span bleeding, and cross-modal representation drift - I design a structure-aware architecture comprising four complementary components:
 \begin{enumerate}
     \item \textbf{Hierarchical Position Encoding (HPE):} Clusters token bounding boxes into reading lines ($id_l$), vertical columns ($id_c$), and logical blocks ($id_b$), injecting explicit multi-scale layout topology into the input token embeddings prior to multimodal self-attention.
     \item \textbf{Segment Context Module (SCM):} Mean-pools token hidden states within each OCR line segment, models inter-segment reading context via a ReZero-gated Transformer layer, and broadcasts segment consensus back to constituent tokens alongside a binary segment-onset embedding.
     \item \textbf{Intra-Line Boundary Loss ($\mathcal{L}_{\text{bound}}$):} Supervises consecutive intra-line token pairs $(i, i+1)$ with an auxiliary binary transition classifier to enforce sharp cuts between adjacent inline entities.
-    \item \textbf{Calibrated Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$):} Aligns pre-SCM token states with detached visual patch anchors via a spatial-overlap soft-target InfoNCE objective, grounding text representations in local visual typography while avoiding gradient interference with post-SCM boundary classification.
+    \item \textbf{Calibrated Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$, Contrastive v2):} Aligns pre-SCM token states with detached visual patch anchors via 2-layer MLP projectors, continuous 2D Intersection-over-Area (IoA) soft-target InfoNCE, smooth warmup scheduling, and FP32 entity-type Supervised Contrastive (SupCon) regularization, grounding text representations in local visual typography while sharpening inter-class separation without perturbing post-SCM boundary classification.
 \end{enumerate}
 
-Figure~\ref{fig:proposed_architecture} illustrates the complete end-to-end architecture. Both $\mathcal{L}_{\text{bound}}$ and $\mathcal{L}_{\text{cont}}$ operate strictly as training-time regularizers; during inference, only the linear token classification head is executed, introducing zero additional latency over the segment-enriched backbone.
+Figure~\ref{fig:proposed_architecture} illustrates the complete end-to-end architecture. Both $\mathcal{L}_{\text{bound}}$ and $\mathcal{L}_{\text{cont}}$ operate strictly as training-time regularizers and are discarded entirely during inference, introducing zero auxiliary-head runtime overhead (while HPE and SCM together add only $2.21\text{ ms/doc}$ and $63\text{ MB}$ peak VRAM on \texttt{large}).
 
 \begin{figure}[htbp]
 \centering
@@ -79,7 +79,7 @@ Let $\mathbf{H} = (\mathbf{h}_1, \dots, \mathbf{h}_L) \in \mathbb{R}^{L \times d
 
 The segment-enriched token states $\mathbf{h}_i^{\text{final}}$ are projected via a linear classification head $\mathbf{z}_i = \mathbf{W}_{\text{cls}}\mathbf{h}_i^{\text{final}} + \mathbf{b}_{\text{cls}} \in \mathbb{R}^{|\mathcal{Y}|}$ and supervised on valid word-initial tokens $\mathcal{V}_{\text{valid}}$ ($y_i \neq -100$) using standard multi-class cross-entropy loss $\mathcal{L}_{\text{CE}}(\mathbf{Z}, \mathbf{Y})$.
 
-Because $\mathcal{L}_{\text{CE}}$ evaluates each token position independently and SCM broadcasts a shared vector $\mathbf{s}'_k$ to all tokens on line $k$, adjacent distinct entities sharing the same horizontal line (such as an inline key-value pair \texttt{TO: George Baroody} on FUNSD or a dense \texttt{cnt}--\texttt{nm}--\texttt{price} item row on CORD) remain vulnerable to boundary bleeding. To enforce sharp intra-line entity cuts, I define the set of valid consecutive intra-line token pairs:
+Because $\mathcal{L}_{\text{CE}}$ evaluates each token position independently and SCM broadcasts a shared vector $\mathbf{s}'_k$ to all tokens on line $k$, adjacent distinct entities sharing the same horizontal line (such as an inline key-value pair \texttt{TO: George Baroody} on FUNSD or a dense \texttt{cnt}-\texttt{nm}-\texttt{price} item row on CORD) remain vulnerable to boundary bleeding. To enforce sharp intra-line entity cuts, I define the set of valid consecutive intra-line token pairs:
 \begin{equation}
     \mathcal{P}_{\text{intra}} = \left\{ (i, i+1) \;\middle|\; s_i = s_{i+1} \;\wedge\; i, i+1 \in \mathcal{V}_{\text{valid}} \right\}.
 \end{equation}
@@ -89,34 +89,41 @@ For each pair $(i, i+1) \in \mathcal{P}_{\text{intra}}$, a two-layer bottleneck 
 \end{equation}
 The ground-truth transition target $t_{i, i+1}^{\text{bound}} \in \{0, 1\}$ is set to $1$ if and only if token $i+1$ starts a new entity ($\texttt{B-}$ tag) or switches semantic category relative to token $i$ ($y_i \neq y_{i+1}$ and $y_{i+1}$ is not the matching $\texttt{I-}$ continuation of $y_i$). The Intra-Line Boundary Loss $\mathcal{L}_{\text{bound}}$ is computed as the binary cross-entropy between $p_{i, i+1}^{\text{bound}}$ and $t_{i, i+1}^{\text{bound}}$ averaged over $\mathcal{P}_{\text{intra}}$.
 
-\section{Calibrated Cross-Modal Contrastive Loss}
+\section{Calibrated Cross-Modal Contrastive Loss (Contrastive v2)}
 \label{sec:method_contrastive_loss}
 
-While visual patch tokens capture font weight, text scale, and layout borders, fine-tuning exclusively with textual losses allows cross-modal alignment to degrade or succumb to scanning noise (e.g., background watermarks on CORD receipts or hole-punch margins on FUNSD forms). However, in my initial investigation, applying a naive symmetric InfoNCE loss ($\tau = 0.07, \lambda_{\text{cont}} = 0.10$) directly to the post-SCM representations $\mathbf{h}_i^{\text{final}}$ and single center patches slightly degraded entity F1 on \texttt{base} models ($-0.33\%$ on FUNSD \texttt{base} and $-0.36\%$ on CORD \texttt{base} relative to the 3-module model).
+While visual patch tokens capture font weight, text scale, and layout borders, fine-tuning exclusively with textual cross-entropy allows cross-modal alignment to drift under scanning noise (e.g., background watermarks on CORD receipts or hole-punch margins on FUNSD forms). However, in my initial investigation, applying a naive symmetric InfoNCE loss ($\tau = 0.07, \lambda_{\text{cont}} = 0.10$) directly to post-SCM representations $\mathbf{h}_i^{\text{final}}$ and single center patches degraded entity F1 relative to the 3-module model. Even a first-generation calibrated variant (Contrastive v1: single linear projection, binary patch overlap, no warmup, $\eta_{\text{proj}} = 5 \times 10^{-4}$) still trailed the 3-module model on CORD (\texttt{base}: $96.87\%$ vs.\ $96.91\%$; \texttt{large}: $97.19\%$ vs.\ $97.35\%$) and FUNSD \texttt{large} ($92.40\%$ vs.\ $92.45\%$).
 
-Diagnosing the gradient dynamics revealed three causes of this conflict: (1) pulling post-SCM token states $\mathbf{h}_i^{\text{final}}$ toward spatially coarse $16 \times 16$ visual patches directly opposes the fine-grained token boundary separation enforced by $\mathcal{L}_{\text{bound}}$; (2) backpropagating noisy textual gradients into the visual patch stream without stop-gradient destabilizes pre-trained ViT patch features on small batch sizes; and (3) a multi-character word box often spans multiple visual patches rather than a single center patch.
+Diagnosing the gradient dynamics revealed four root causes of this residual friction: (1) pulling post-SCM token states $\mathbf{h}_i^{\text{final}}$ toward coarse $16 \times 16$ visual patches conflicts with fine-grained intra-line boundary separation; (2) a single linear projection lacks non-linear decoupling capacity between classification features and cross-modal geometry, and initializing its learning rate at $5 \times 10^{-4}$ without warmup injects sharp early gradient noise; (3) binary patch overlap treats a 2\% edge grazing identically to a 90\% full-word overlap; and (4) purely self-supervised text-to-patch alignment ignores semantic entity taxonomy, failing to separate visually neighboring yet distinct receipt classes such as \texttt{menu.sub\_*} versus \texttt{menu.*} on CORD.
 
-To resolve these issues, my calibrated Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$) introduces three architectural refinements:
+To turn cross-modal contrastive learning into a consistent performance gain across datasets, my upgraded Cross-Modal Contrastive Loss (\textbf{Contrastive v2}) integrates five coordinated refinements:
 \begin{enumerate}
-    \item \textbf{Pre-SCM Text Projection:} Contrastive alignment is applied to the pre-SCM backbone token state $\mathbf{h}_i$ rather than $\mathbf{h}_i^{\text{final}}$, regularizing the multimodal backbone while leaving the post-SCM boundary representations unperturbed.
-    \item \textbf{Detached Visual Patch Anchors:} Visual patch representations $\mathbf{v}_p = \text{stop-grad}(\mathbf{h}_p^{\text{img}})$ ($p \in \{1, \dots, M\}$) are detached from contrastive backpropagation, serving as stable visual anchors before $\ell_2$-normalized projection into $\mathbb{R}^{128}$:
+    \item \textbf{Pre-SCM Text Projection with 2-Layer MLP Heads:} Contrastive alignment is applied strictly to pre-SCM backbone states $\mathbf{h}_i$ (leaving post-SCM boundary states unperturbed) through non-linear two-layer MLP projectors ($\text{Linear}(d \to d) \to \text{LayerNorm} \to \text{GELU} \to \text{Linear}(d \to 128)$) trained at a dedicated, gentler learning rate ($\eta_{\text{cont}} = 1 \times 10^{-4}$ vs.\ $\eta_{\text{head}} = 5 \times 10^{-4}$):
     \begin{equation}
-        \mathbf{z}_i^{\text{text}} = \frac{\mathbf{W}_{\text{text}}\mathbf{h}_i}{\|\mathbf{W}_{\text{text}}\mathbf{h}_i\|_2}, \qquad
-        \mathbf{z}_p^{\text{img}} = \frac{\mathbf{W}_{\text{img}}\,\text{stop-grad}(\mathbf{h}_p^{\text{img}})}{\|\mathbf{W}_{\text{img}}\,\text{stop-grad}(\mathbf{h}_p^{\text{img}})\|_2}.
+        \mathbf{z}_i^{\text{text}} = \frac{\phi_{\text{text}}(\mathbf{h}_i)}{\|\phi_{\text{text}}(\mathbf{h}_i)\|_2}, \qquad
+        \mathbf{z}_p^{\text{img}} = \frac{\phi_{\text{img}}\big(\text{stop-grad}(\mathbf{h}_p^{\text{img}})\big)}{\|\phi_{\text{img}}\big(\text{stop-grad}(\mathbf{h}_p^{\text{img}})\big)\|_2}.
     \end{equation}
-    \item \textbf{Spatial-Overlap Soft-Target InfoNCE:} Mapping normalized token box coordinates $\mathbf{b}_i \in [0, 1000]^4$ onto the $14 \times 14$ visual patch grid defines the set of overlapping patches $\mathcal{P}^+(i)$ along with the primary center patch $p_c(i)$. I assign unnormalized positive affinity weights $\tilde{w}_{i,p} = \mathbb{I}[p \in \mathcal{P}^+(i)] + \mathbb{I}[p = p_c(i)]$ (giving double weight to the center patch), normalized to a target distribution $q_{i,p} = \tilde{w}_{i,p} / \sum_{p'=1}^M \tilde{w}_{i,p'}$. The calibrated contrastive objective optimizes soft-target cross-entropy over patch similarities at temperature $\tau = 0.10$:
+    \item \textbf{Detached Visual Patch Anchors:} Visual patch representations $\text{stop-grad}(\mathbf{h}_p^{\text{img}})$ ($p \in \{1, \dots, M\}$) are detached from contrastive backpropagation, serving as stable pre-trained visual anchors.
+    \item \textbf{Continuous 2D Intersection-over-Area (IoA) Soft-Target InfoNCE:} Mapping each normalized token box $\mathbf{b}_i \in [0, 1000]^4$ onto the $14 \times 14$ visual patch grid $\mathcal{G}_p$ yields exact fractional overlap areas $\text{IoA}(i, p) = \text{Area}(\mathbf{b}_i \cap \mathcal{G}_p) / \max(\text{Area}(\mathbf{b}_i), \epsilon)$ (falling back to the center patch $p_c(i)$ for degenerate boxes). Normalizing $q_{i,p} = \text{IoA}(i, p) / \sum_{p'=1}^{M} \text{IoA}(i, p')$ defines the continuous cross-modal objective at temperature $\tau = 0.10$:
     \begin{equation}
-        \mathcal{L}_{\text{cont}} = -\frac{1}{|\mathcal{V}_{\text{valid}}|} \sum_{i \in \mathcal{V}_{\text{valid}}} \sum_{p \in \mathcal{P}^+(i)} q_{i,p} \log \frac{\exp\!\big((\mathbf{z}_i^{\text{text}})^\top \mathbf{z}_p^{\text{img}} / \tau\big)}{\sum_{p'=1}^{M} \exp\!\big((\mathbf{z}_i^{\text{text}})^\top \mathbf{z}_{p'}^{\text{img}} / \tau\big)}.
+        \mathcal{L}_{\text{IoA}} = -\frac{1}{|\mathcal{V}_{\text{valid}}|} \sum_{i \in \mathcal{V}_{\text{valid}}} \sum_{p=1}^{M} q_{i,p} \log \frac{\exp\!\big((\mathbf{z}_i^{\text{text}})^\top \mathbf{z}_p^{\text{img}} / \tau\big)}{\sum_{p'=1}^{M} \exp\!\big((\mathbf{z}_i^{\text{text}})^\top \mathbf{z}_{p'}^{\text{img}} / \tau\big)}.
         \label{eq:contrastive_loss}
     \end{equation}
+    \item \textbf{FP32 Entity-Type Supervised Contrastive Alignment ($\mathcal{L}_{\text{SupCon}}$):} To explicitly repel semantically confusable entity categories (such as \texttt{MENU\_SUB} vs.\ \texttt{MENU\_MAIN} on CORD and \texttt{QUESTION} vs.\ \texttt{ANSWER} on FUNSD), I pair $\mathcal{L}_{\text{IoA}}$ with an in-batch entity-type Supervised Contrastive objective over valid non-\texttt{O} entity tokens $\mathcal{V}_{\text{ent}}$ whose coarse entity class matches ($c_j = c_i, j \neq i$), evaluated strictly in FP32 precision (\texttt{autocast(enabled=False)}) to prevent half-precision logit overflow:
+    \begin{equation}
+        \mathcal{L}_{\text{SupCon}} = -\frac{1}{|\mathcal{V}_{\text{ent}}|} \sum_{i \in \mathcal{V}_{\text{ent}}} \frac{1}{|\mathcal{P}_{\text{ent}}(i)|} \sum_{j \in \mathcal{P}_{\text{ent}}(i)} \log \frac{\exp\!\big((\mathbf{z}_i^{\text{text}})^\top \mathbf{z}_j^{\text{text}} / \tau\big)}{\sum_{k \in \mathcal{V}_{\text{ent}} \setminus \{i\}} \exp\!\big((\mathbf{z}_i^{\text{text}})^\top \mathbf{z}_k^{\text{text}} / \tau\big)},
+        \label{eq:supcon_loss}
+    \end{equation}
+    combined as $\mathcal{L}_{\text{cont}} = \mathcal{L}_{\text{IoA}} + \gamma_{\text{sup}} \, \mathcal{L}_{\text{SupCon}}$ (with $\gamma_{\text{sup}} = 1.00$ selected via systematic CORD screening in Section~\ref{sec:exp_results}).
+    \item \textbf{Smooth Linear Warmup Ramp:} To let the token classifier and SCM ReZero gate stabilize before applying full contrastive pressure, $\mathcal{L}_{\text{cont}}$ is scaled by $r(t) = \min(1.0, \, t / (0.15 \, T_{\max}))$ during the first $15\%$ of optimization steps.
 \end{enumerate}
 
-\section{Multi-Task Optimization and Zero-Overhead Inference}
+\section{Multi-Task Optimization and Low-Overhead Inference}
 \label{sec:joint_objective}
 
 During fine-tuning, all active modules are optimized jointly in a single end-to-end backward pass:
 \begin{equation}
-    \mathcal{L}_{\text{total}} = \mathcal{L}_{\text{CE}} + \lambda_{\text{bound}} \mathcal{L}_{\text{bound}} + \lambda_{\text{cont}} \mathcal{L}_{\text{cont}},
+    \mathcal{L}_{\text{total}}(t) = \mathcal{L}_{\text{CE}} + \lambda_{\text{bound}} \, \mathcal{L}_{\text{bound}} + r(t) \, \lambda_{\text{cont}} \, \mathcal{L}_{\text{cont}},
     \label{eq:total_loss}
 \end{equation}
-with calibrated loss weights $\lambda_{\text{bound}} = 0.10$ and $\lambda_{\text{cont}} = 0.03$ on FUNSD ($\lambda_{\text{cont}} = 0.01$ on CORD). At inference time, \texttt{boundary\_detector}, $\mathbf{W}_{\text{text}}$, and $\mathbf{W}_{\text{img}}$ are bypassed entirely, and entity predictions are decoded directly via $\hat{y}_i = \arg\max_y z_{i,y}$.
+with default weights $\lambda_{\text{bound}} = 0.10$, $\tau = 0.10$, and dataset-calibrated $\lambda_{\text{cont}}$ ($0.03$ on FUNSD; $0.015$ on CORD \texttt{base} and gentler weighting on CORD \texttt{large}, validated across the expanded sensitivity sweep in Section~\ref{sec:sensitivity_analysis}). At inference time, \texttt{boundary\_detector}, $\phi_{\text{text}}$, and $\phi_{\text{img}}$ are bypassed entirely, incurring zero auxiliary-head runtime overhead, and entity predictions are decoded directly via $\hat{y}_i = \arg\max_y z_{i,y}$.

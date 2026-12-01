@@ -445,21 +445,23 @@ class LayoutLMv3ForSegmentTokenClassification(LayoutLMv3PreTrainedModel):
 
         N = z_ent.shape[0]
         sup_tau = max(self.contrastive_temperature, 0.10)
-        logits = torch.matmul(z_ent, z_ent.t()) / sup_tau  # (N, N) FP32
+        with torch.cuda.amp.autocast(enabled=False):
+            z_ent_f = z_ent.float()
+            logits = torch.matmul(z_ent_f, z_ent_f.t()) / sup_tau  # (N, N) true FP32
 
-        eye_mask = torch.eye(N, device=device, dtype=torch.bool)
-        pos_mask = (y_ent.unsqueeze(0) == y_ent.unsqueeze(1)) & (~eye_mask)
-        pos_counts = pos_mask.sum(dim=1)
-        has_pos = pos_counts > 0
-        if has_pos.sum() == 0:
-            return torch.tensor(0.0, device=device, dtype=torch.float32)
+            eye_mask = torch.eye(N, device=device, dtype=torch.bool)
+            pos_mask = (y_ent.unsqueeze(0) == y_ent.unsqueeze(1)) & (~eye_mask)
+            pos_counts = pos_mask.sum(dim=1)
+            has_pos = pos_counts > 0
+            if has_pos.sum() == 0:
+                return torch.tensor(0.0, device=device, dtype=torch.float32)
 
-        # Mask self-contrastive diagonal before log_softmax so exp(-1e9) == 0 in FP32
-        logits = logits.masked_fill(eye_mask, -1e9)
-        log_probs = F.log_softmax(logits, dim=-1)
+            # Mask self-contrastive diagonal before log_softmax in true FP32
+            logits = logits.masked_fill(eye_mask, -1e9)
+            log_probs = F.log_softmax(logits, dim=-1)
 
-        mean_log_pos = (pos_mask.float() * log_probs).sum(dim=1)[has_pos] / pos_counts[has_pos].float()
-        supcon_loss = -mean_log_pos.mean()
+            mean_log_pos = (pos_mask.float() * log_probs).sum(dim=1)[has_pos] / pos_counts[has_pos].float()
+            supcon_loss = -mean_log_pos.mean()
 
         if torch.isnan(supcon_loss) or torch.isinf(supcon_loss):
             return torch.tensor(0.0, device=device, dtype=torch.float32)
@@ -543,16 +545,17 @@ class LayoutLMv3ForSegmentTokenClassification(LayoutLMv3PreTrainedModel):
         if valid_mask.sum() == 0:
             return torch.tensor(0.0, device=device)
 
-        # Project text tokens and visual patches into shared space in FP32 to prevent FP16 overflow/underflow
-        text_proj = self.contrastive_text_proj(text_hidden).float()
-        img_proj = self.contrastive_img_proj(patch_hidden).float()
-        z_text = F.normalize(text_proj, p=2, dim=-1, eps=1e-6)  # (B, L, D_proj)
-        z_img = F.normalize(img_proj, p=2, dim=-1, eps=1e-6)    # (B, N_patches, D_proj)
+        # Project text tokens and visual patches into shared space in true FP32 (autocast disabled)
+        with torch.cuda.amp.autocast(enabled=False):
+            text_proj = self.contrastive_text_proj(text_hidden.float()).float()
+            img_proj = self.contrastive_img_proj(patch_hidden.float()).float()
+            z_text = F.normalize(text_proj, p=2, dim=-1, eps=1e-6)  # (B, L, D_proj)
+            z_img = F.normalize(img_proj, p=2, dim=-1, eps=1e-6)    # (B, N_patches, D_proj)
 
-        # Compute temperature-scaled cosine similarity logits in FP32: (B, L, N_patches)
-        sim_logits = torch.matmul(z_text, z_img.transpose(1, 2)) / max(
-            self.contrastive_temperature, 1e-3
-        )
+            # Compute temperature-scaled cosine similarity logits in true FP32: (B, L, N_patches)
+            sim_logits = torch.matmul(z_text, z_img.transpose(1, 2)) / max(
+                self.contrastive_temperature, 1e-3
+            )
 
         grid_arange = torch.arange(grid_size, device=device)
         patch_rows = grid_arange.view(grid_size, 1).expand(grid_size, grid_size).reshape(1, 1, num_patches)

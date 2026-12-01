@@ -1,0 +1,54 @@
+{
+  "gpu_name": "NVIDIA CMP 170HX",
+  "timestamp": "2026-12-01T08:48:13Z",
+  "benchmarks": {
+    "base_baseline": {
+      "variant": "base",
+      "mode": "baseline",
+      "total_params": 125332359,
+      "total_params_millions": 125.33,
+      "trainable_params": 125332359,
+      "infer_latency_ms_per_doc": 17.63,
+      "infer_throughput_docs_per_sec": 56.71,
+      "infer_peak_vram_gb": 0.696,
+      "train_step_ms_bs8": 89.27,
+      "train_peak_vram_gb_bs8": 4.708
+    },
+    "base_full_4module": {
+      "variant": "base",
+      "mode": "full_4module",
+      "total_params": 132246153,
+      "total_params_millions": 132.25,
+      "trainable_params": 132246153,
+      "infer_latency_ms_per_doc": 20.22,
+      "infer_throughput_docs_per_sec": 49.45,
+      "infer_peak_vram_gb": 0.739,
+      "train_step_ms_bs8": 103.63,
+      "train_peak_vram_gb_bs8": 4.736
+    },
+    "large_baseline": {
+      "variant": "large",
+      "mode": "baseline",
+      "total_params": 356012551,
+      "total_params_millions": 356.01,
+      "trainable_params": 356012551,
+      "infer_latency_ms_per_doc": 31.24,
+      "infer_throughput_docs_per_sec": 32.01,
+      "infer_peak_vram_gb": 1.988,
+      "train_step_ms_bs8": 230.66,
+      "train_peak_vram_gb_bs8": 12.282
+    },
+    "large_full_4module": {
+      "variant": "large",
+      "mode": "full_4module",
+      "total_params": 368246583,
+      "total_params_millions": 368.25,
+      "trainable_params": 368246583,
+      "infer_latency_ms_per_doc": 33.45,
+      "infer_throughput_docs_per_sec": 29.89,
+      "infer_peak_vram_gb": 2.051,
+      "train_step_ms_bs8": 246.78,
+      "train_peak_vram_gb_bs8": 12.33
+    }
+  }
+}

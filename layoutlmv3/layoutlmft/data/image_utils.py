@@ -6,8 +6,12 @@ import numpy as np
 from PIL import Image
 import torch
 
-from detectron2.data.detection_utils import read_image
-from detectron2.data.transforms import ResizeTransform, TransformList
+try:
+    from detectron2.data.detection_utils import read_image
+    from detectron2.data.transforms import ResizeTransform, TransformList
+    _HAS_DETECTRON2 = True
+except ImportError:
+    _HAS_DETECTRON2 = False
 
 def normalize_bbox(bbox, size):
     return [
@@ -19,11 +23,19 @@ def normalize_bbox(bbox, size):
 
 
 def load_image(image_path):
-    image = read_image(image_path, format="BGR")
-    h = image.shape[0]
-    w = image.shape[1]
-    img_trans = TransformList([ResizeTransform(h=h, w=w, new_h=224, new_w=224)])
-    image = torch.tensor(img_trans.apply_image(image).copy()).permute(2, 0, 1)  # copy to make it writeable
+    if _HAS_DETECTRON2:
+        image = read_image(image_path, format="BGR")
+        h = image.shape[0]
+        w = image.shape[1]
+        img_trans = TransformList([ResizeTransform(h=h, w=w, new_h=224, new_w=224)])
+        image = torch.tensor(img_trans.apply_image(image).copy()).permute(2, 0, 1)  # copy to make it writeable
+        return image, (w, h)
+    # Pure PIL fallback when detectron2 is not installed (PyTorch 2.x / Python 3.12 environments)
+    pil_img = Image.open(image_path).convert("RGB")
+    w, h = pil_img.size
+    resized = pil_img.resize((224, 224), Image.BILINEAR)
+    arr_bgr = np.asarray(resized, dtype=np.uint8)[:, :, ::-1].copy()
+    image = torch.from_numpy(arr_bgr).permute(2, 0, 1)
     return image, (w, h)
 
 

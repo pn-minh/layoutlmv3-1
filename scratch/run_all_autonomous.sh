@@ -23,3 +23,4 @@ source /workspace/miniconda3/etc/profile.d/conda.sh
 conda activate layoutlmv3
 export PYTHONUNBUFFERED=1
 python -u /workspace/layoutlmv3-1/scratch/vast_runner.py
+

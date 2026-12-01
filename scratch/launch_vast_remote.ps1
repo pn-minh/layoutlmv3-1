@@ -113,3 +113,4 @@ Write-Host "   https://docs.google.com/spreadsheets/d/173WXkbMXDCEVs4pYBRNXGTHih
 Write-Host "4. Checkpoints, logs, and summaries will upload to Google Drive." -ForegroundColor White
 Write-Host "5. The instance will automatically self-destruct once finished." -ForegroundColor White
 Write-Host "==========================================================" -ForegroundColor Cyan
+

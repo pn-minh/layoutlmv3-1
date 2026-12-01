@@ -1,0 +1,13 @@
+======================================================================
+LAYOUTLMV3 SUPERVISOR FOLLOW-UP OVERNIGHT SUITE COMPLETE
+======================================================================
+Finished at     : 2026-12-01 08:48:50
+Elapsed hours   : 5.68h
+Suite profile   : full3
+Completed jobs  : 51
+Failed jobs     : []
+Budget skipped  : []
+Selected recipe : {"selected_mode": "contrastive_v2_sup10", "cord_base_full_f1": 0.9698588325066769, "selected_cord_base_f1": 0.9701130885281892, "beats_full": true, "description": "MLP + IoA + Warmup + Entity SupCon (gamma_sup=1.00)", "env_overrides": {"CONT_V2_SUP_WEIGHT": "1.00", "CONT_V2_ENTITY_ONLY": "False", "CONT_V2_LR": "1e-4", "CONT_V2_WARMUP": "0.15"}}
+Master archive  : LayoutLMv3_Supervisor_Followup_Results.zip (uploaded=True)
+Google Sheet    : 'Supervisor Follow-Up Tracker' (synced=True)
+======================================================================

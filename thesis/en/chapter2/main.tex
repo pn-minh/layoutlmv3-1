@@ -19,7 +19,7 @@ To fuse textual and visual streams within a single Transformer \cite{vaswani2017
     \mathbf{A}_h = \text{softmax}\!\left( \frac{\mathbf{Q}_h \mathbf{K}_h^\top}{\sqrt{d_k}} + \mathbf{B}^{\text{1D}}_{\text{rel}} + \mathbf{B}^{\text{2D-}x}_{\text{rel}} + \mathbf{B}^{\text{2D-}y}_{\text{rel}} \right),
     \label{eq:spatial_attention}
 \end{equation}
-where $\mathbf{B}^{\text{1D}}_{\text{rel}}(i,j)$ encodes relative 1D sequence distance $|i - j|$, while $\mathbf{B}^{\text{2D-}x}_{\text{rel}}(i,j)$ and $\mathbf{B}^{\text{2D-}y}_{\text{rel}}(i,j)$ are learnable bucketed biases indexed by the horizontal and vertical coordinate offsets $(x_0^{(i)} - x_0^{(j)})$ and $(y_0^{(i)} - y_0^{(j)})$. While these pairwise biases capture continuous coordinate deltas, they remain agnostic to discrete structural boundaries—such as whether two horizontally separated tokens belong to the same reading line or to adjacent columns in a multi-column form.
+where $\mathbf{B}^{\text{1D}}_{\text{rel}}(i,j)$ encodes relative 1D sequence distance $|i - j|$, while $\mathbf{B}^{\text{2D-}x}_{\text{rel}}(i,j)$ and $\mathbf{B}^{\text{2D-}y}_{\text{rel}}(i,j)$ are learnable bucketed biases indexed by the horizontal and vertical coordinate offsets $(x_0^{(i)} - x_0^{(j)})$ and $(y_0^{(i)} - y_0^{(j)})$. While these pairwise biases capture continuous coordinate deltas, they remain agnostic to discrete structural boundaries - such as whether two horizontally separated tokens belong to the same reading line or to adjacent columns in a multi-column form.
 
 \section{The LayoutLM Architecture Family}
 \label{sec:layoutlm_evolution}

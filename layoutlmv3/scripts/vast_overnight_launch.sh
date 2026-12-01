@@ -22,7 +22,7 @@ REPO_DIR="${REPO_DIR:-$WORKSPACE_DIR/layoutlmv3-1}"
 SUITE_PROFILE="${SUITE_PROFILE:-standard}"
 MAX_WALLCLOCK_HOURS="${MAX_WALLCLOCK_HOURS:-11.0}"
 AUTO_DESTROY="${AUTO_DESTROY:-1}"
-BASE_JOBS_PER_GPU="${BASE_JOBS_PER_GPU:-2}"
+BASE_JOBS_PER_GPU="${BASE_JOBS_PER_GPU:-1}"
 LARGE_JOBS_PER_GPU="${LARGE_JOBS_PER_GPU:-1}"
 
 # Ensure no dead localhost proxy inherited from shell/SSH environment
@@ -188,7 +188,6 @@ for DS in funsd cord; do
                 --pad_to_max_length False \
                 --cache_dataset_in_vram False \
                 --skip_batch_debug True \
-                --preprocessing_num_workers 8 \
                 --max_steps 1 \
                 --save_strategy no \
                 --evaluation_strategy no \
