@@ -1,0 +1,83 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{calc,arrows.meta,positioning}
+\begin{document}
+\begin{tikzpicture}[x=1cm, y=1cm]
+  \begin{scope}[shift={(4.3, 5.75)}]
+    \fill[gray!50, draw=gray!75!black, rounded corners=1pt] (0, -0.13) rectangle (0.42, 0.13);
+    \node[anchor=west, font=\footnotesize] at (0.50, 0) {Baseline LayoutLMv3};
+    \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1pt] (3.95, -0.13) rectangle (4.37, 0.13);
+    \node[anchor=west, font=\footnotesize\bfseries, text=teal!50!black] at (4.45, 0) {Full Model};
+  \end{scope}
+  \begin{scope}[shift={(0, 0)}]
+    \node[font=\footnotesize\bfseries] at (3.25, 5.08) {(a) FUNSD (\texttt{large}) Per-Class Entity F1};
+    \draw[black!14, dashed] (0, 0.000) -- (6.5, 0.000);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 0.000) {60\%};
+    \draw[black!14, dashed] (0, 1.025) -- (6.5, 1.025);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 1.025) {70\%};
+    \draw[black!14, dashed] (0, 2.050) -- (6.5, 2.050);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 2.050) {80\%};
+    \draw[black!14, dashed] (0, 3.075) -- (6.5, 3.075);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 3.075) {90\%};
+    \draw[black!14, dashed] (0, 4.100) -- (6.5, 4.100);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 4.100) {100\%};
+    \draw[black!75, line width=0.65pt, ->] (0, 0) -- (0, 4.45);
+    \draw[black!75, line width=0.65pt] (0, 0) -- (6.6, 0);
+    \node[rotate=90, anchor=south, font=\scriptsize\bfseries, text=black!75] at (-0.85, 2.1) {Entity F1 (\%)};
+    \fill[gray!50, draw=gray!75!black, rounded corners=1.2pt] (0.52, 0) rectangle (1.20, 0.683);
+    \node[anchor=south, font=\scriptsize, text=black!80] at (0.86, 0.713) {66.66};
+    \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1.2pt] (1.30, 0) rectangle (1.98, 1.258);
+    \node[anchor=south, font=\scriptsize\bfseries, text=teal!50!black] at (1.64, 1.288) {72.27};
+    \node[anchor=south, font=\tiny\bfseries, text=teal!55!black] at (1.64, 1.608) {(+5.61\%)};
+    \node[anchor=north, font=\footnotesize\bfseries, text=black!85] at (1.25, -0.14) {Header};
+    \fill[gray!50, draw=gray!75!black, rounded corners=1.2pt] (2.57, 0) rectangle (3.25, 3.339);
+    \node[anchor=south, font=\scriptsize, text=black!80] at (2.91, 3.369) {92.58};
+    \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1.2pt] (3.35, 0) rectangle (4.03, 3.487);
+    \node[anchor=south, font=\scriptsize\bfseries, text=teal!50!black] at (3.69, 3.517) {94.02};
+    \node[anchor=south, font=\tiny\bfseries, text=teal!55!black] at (3.69, 3.837) {(+1.44\%)};
+    \node[anchor=north, font=\footnotesize\bfseries, text=black!85] at (3.30, -0.14) {Question};
+    \fill[gray!50, draw=gray!75!black, rounded corners=1.2pt] (4.62, 0) rectangle (5.30, 3.464);
+    \node[anchor=south, font=\scriptsize, text=black!80] at (4.96, 3.494) {93.80};
+    \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1.2pt] (5.40, 0) rectangle (6.08, 3.571);
+    \node[anchor=south, font=\scriptsize\bfseries, text=teal!50!black] at (5.74, 3.601) {94.84};
+    \node[anchor=south, font=\tiny\bfseries, text=teal!55!black] at (5.74, 3.921) {(+1.04\%)};
+    \node[anchor=north, font=\footnotesize\bfseries, text=black!85] at (5.35, -0.14) {Answer};
+  \end{scope}
+  \begin{scope}[shift={(8.4, 0)}]
+    \node[font=\footnotesize\bfseries] at (3.35, 5.08) {(b) CORD Super-Category Token F1};
+    \draw[black!14, dashed] (0, 0.000) -- (6.7, 0.000);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 0.000) {88\%};
+    \draw[black!14, dashed] (0, 1.025) -- (6.7, 1.025);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 1.025) {91\%};
+    \draw[black!14, dashed] (0, 2.050) -- (6.7, 2.050);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 2.050) {94\%};
+    \draw[black!14, dashed] (0, 3.075) -- (6.7, 3.075);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 3.075) {97\%};
+    \draw[black!14, dashed] (0, 4.100) -- (6.7, 4.100);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 4.100) {100\%};
+    \draw[black!75, line width=0.65pt, ->] (0, 0) -- (0, 4.45);
+    \draw[black!75, line width=0.65pt] (0, 0) -- (6.8, 0);
+    \node[rotate=90, anchor=south, font=\scriptsize\bfseries, text=black!75] at (-0.85, 2.1) {Token F1 (\%)};
+    \fill[gray!50, draw=gray!75!black, rounded corners=1.2pt] (0.52, 0) rectangle (1.20, 1.066);
+    \node[anchor=south, font=\scriptsize, text=black!80] at (0.86, 1.096) {91.12};
+    \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1.2pt] (1.30, 0) rectangle (1.98, 1.599);
+    \node[anchor=south, font=\scriptsize\bfseries, text=teal!50!black] at (1.64, 1.629) {92.68};
+    \node[anchor=south, font=\tiny\bfseries, text=teal!55!black] at (1.64, 1.949) {(+1.56\%)};
+    \node[anchor=north, align=center, font=\scriptsize\bfseries, text=black!85] at (1.25, -0.10) {Menu Sub\\(\texttt{base})};
+    \fill[gray!50, draw=gray!75!black, rounded corners=1.2pt] (2.64, 0) rectangle (3.32, 1.537);
+    \node[anchor=south, font=\scriptsize, text=black!80] at (2.98, 1.567) {92.50};
+    \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1.2pt] (3.42, 0) rectangle (4.10, 2.159);
+    \node[anchor=south, font=\scriptsize\bfseries, text=teal!50!black] at (3.76, 2.189) {94.32};
+    \node[anchor=south, font=\tiny\bfseries, text=teal!55!black] at (3.76, 2.509) {(+1.82\%)};
+    \node[anchor=north, align=center, font=\scriptsize\bfseries, text=black!85] at (3.37, -0.10) {Menu Sub\\(\texttt{large})};
+    \fill[gray!50, draw=gray!75!black, rounded corners=1.2pt] (4.76, 0) rectangle (5.44, 3.854);
+    \node[anchor=south, font=\scriptsize, text=black!80] at (5.10, 3.884) {99.28};
+    \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1.2pt] (5.54, 0) rectangle (6.22, 3.915);
+    \node[anchor=south, font=\scriptsize\bfseries, text=teal!50!black] at (5.88, 3.945) {99.46};
+    \node[anchor=south, font=\tiny\bfseries, text=teal!55!black] at (5.88, 4.265) {(+0.18\%)};
+    \node[anchor=north, align=center, font=\scriptsize\bfseries, text=black!85] at (5.49, -0.10) {Menu Main\\(\texttt{large})};
+  \end{scope}
+\end{tikzpicture}
+\end{document}

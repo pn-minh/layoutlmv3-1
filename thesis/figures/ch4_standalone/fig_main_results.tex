@@ -1,0 +1,64 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{calc,arrows.meta,positioning}
+\begin{document}
+\begin{tikzpicture}[x=1cm, y=1cm]
+  \begin{scope}[shift={(2.1, 6.25)}]
+    \fill[gray!50, draw=gray!75!black, rounded corners=1pt] (0, -0.13) rectangle (0.42, 0.13);
+    \node[anchor=west, font=\footnotesize] at (0.50, 0) {Baseline LayoutLMv3};
+    \fill[blue!62, draw=blue!80!black, rounded corners=1pt] (4.05, -0.13) rectangle (4.47, 0.13);
+    \node[anchor=west, font=\footnotesize] at (4.55, 0) {w/o Contrastive (3-Module)};
+    \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1pt] (8.85, -0.13) rectangle (9.27, 0.13);
+    \node[anchor=west, font=\footnotesize\bfseries, text=teal!50!black] at (9.35, 0) {Full Model};
+  \end{scope}
+  \draw[black!14, dashed, line width=0.45pt] (0, 0.00) -- (15.2, 0.00);
+  \node[anchor=east, font=\scriptsize, text=black!70] at (-0.12, 0.00) {88\%};
+  \draw[black!14, dashed, line width=0.45pt] (0, 1.00) -- (15.2, 1.00);
+  \node[anchor=east, font=\scriptsize, text=black!70] at (-0.12, 1.00) {90\%};
+  \draw[black!14, dashed, line width=0.45pt] (0, 2.00) -- (15.2, 2.00);
+  \node[anchor=east, font=\scriptsize, text=black!70] at (-0.12, 2.00) {92\%};
+  \draw[black!14, dashed, line width=0.45pt] (0, 3.00) -- (15.2, 3.00);
+  \node[anchor=east, font=\scriptsize, text=black!70] at (-0.12, 3.00) {94\%};
+  \draw[black!14, dashed, line width=0.45pt] (0, 4.00) -- (15.2, 4.00);
+  \node[anchor=east, font=\scriptsize, text=black!70] at (-0.12, 4.00) {96\%};
+  \draw[black!14, dashed, line width=0.45pt] (0, 5.00) -- (15.2, 5.00);
+  \node[anchor=east, font=\scriptsize, text=black!70] at (-0.12, 5.00) {98\%};
+  \draw[black!75, line width=0.7pt, ->] (0, 0) -- (0, 5.75);
+  \draw[black!75, line width=0.7pt] (0, 0) -- (15.3, 0);
+  \node[rotate=90, anchor=south, font=\footnotesize\bfseries, text=black!80] at (-0.88, 2.85) {Entity F1 (\%)};
+  \fill[gray!50, draw=gray!75!black, rounded corners=1.2pt] (0.75, 0) rectangle (1.53, 1.110);
+  \node[anchor=south, font=\scriptsize, text=black!80] at (1.14, 1.150) {90.22};
+  \fill[blue!62, draw=blue!80!black, rounded corners=1.2pt] (1.65, 0) rectangle (2.43, 1.825);
+  \node[anchor=south, font=\scriptsize, text=blue!70!black] at (2.04, 1.865) {91.65};
+  \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1.2pt] (2.55, 0) rectangle (3.33, 1.860);
+  \node[anchor=south, font=\scriptsize\bfseries, text=teal!50!black] at (2.94, 1.900) {91.72};
+  \node[anchor=south, font=\tiny\bfseries, text=teal!55!black] at (2.94, 2.220) {(+1.50\%)};
+  \node[anchor=north, font=\footnotesize\bfseries, text=black!85] at (2.04, -0.16) {FUNSD (\texttt{base})};
+  \fill[gray!50, draw=gray!75!black, rounded corners=1.2pt] (4.43, 0) rectangle (5.21, 1.780);
+  \node[anchor=south, font=\scriptsize, text=black!80] at (4.82, 1.820) {91.56};
+  \fill[blue!62, draw=blue!80!black, rounded corners=1.2pt] (5.33, 0) rectangle (6.11, 2.300);
+  \node[anchor=south, font=\scriptsize, text=blue!70!black] at (5.72, 2.340) {92.60};
+  \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1.2pt] (6.23, 0) rectangle (7.01, 2.525);
+  \node[anchor=south, font=\scriptsize\bfseries, text=teal!50!black] at (6.62, 2.565) {93.05};
+  \node[anchor=south, font=\tiny\bfseries, text=teal!55!black] at (6.62, 2.885) {(+1.49\%)};
+  \node[anchor=north, font=\footnotesize\bfseries, text=black!85] at (5.72, -0.16) {FUNSD (\texttt{large})};
+  \fill[gray!50, draw=gray!75!black, rounded corners=1.2pt] (8.11, 0) rectangle (8.89, 4.135);
+  \node[anchor=south, font=\scriptsize, text=black!80] at (8.50, 4.175) {96.27};
+  \fill[blue!62, draw=blue!80!black, rounded corners=1.2pt] (9.01, 0) rectangle (9.79, 4.495);
+  \node[anchor=south, font=\scriptsize, text=blue!70!black] at (9.40, 4.535) {96.99};
+  \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1.2pt] (9.91, 0) rectangle (10.69, 4.505);
+  \node[anchor=south, font=\scriptsize\bfseries, text=teal!50!black] at (10.30, 4.545) {97.01};
+  \node[anchor=south, font=\tiny\bfseries, text=teal!55!black] at (10.30, 4.865) {(+0.74\%)};
+  \node[anchor=north, font=\footnotesize\bfseries, text=black!85] at (9.40, -0.16) {CORD (\texttt{base})};
+  \fill[gray!50, draw=gray!75!black, rounded corners=1.2pt] (11.79, 0) rectangle (12.57, 4.470);
+  \node[anchor=south, font=\scriptsize, text=black!80] at (12.18, 4.510) {96.94};
+  \fill[blue!62, draw=blue!80!black, rounded corners=1.2pt] (12.69, 0) rectangle (13.47, 4.745);
+  \node[anchor=south, font=\scriptsize, text=blue!70!black] at (13.08, 4.785) {97.49};
+  \fill[teal!75!green!85!black, draw=teal!55!black, rounded corners=1.2pt] (13.59, 0) rectangle (14.37, 4.645);
+  \node[anchor=south, font=\scriptsize\bfseries, text=teal!50!black] at (13.98, 4.685) {97.29};
+  \node[anchor=south, font=\tiny\bfseries, text=teal!55!black] at (13.98, 5.005) {(+0.35\%)};
+  \node[anchor=north, font=\footnotesize\bfseries, text=black!85] at (13.08, -0.16) {CORD (\texttt{large})};
+\end{tikzpicture}
+\end{document}

@@ -1,0 +1,33 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{calc,arrows.meta,positioning}
+\begin{document}
+\begin{tikzpicture}[xscale=1.25, yscale=0.78]
+  \draw[black!55, dashed, line width=0.9pt] (1.56, 0.30) -- (1.56, 4.45);
+  \node[anchor=north, font=\scriptsize\bfseries, text=black!70] at (1.56, 0.25) {Baseline LayoutLMv3: 91.56\%};
+
+  \fill[teal!75!green!85!black, rounded corners=2pt] (0, 3.85) rectangle (3.05, 4.30);
+  \node[anchor=east, font=\footnotesize\bfseries, text=teal!50!black] at (-0.10, 4.07) {Full 4-Module Model};
+  \node[anchor=west, font=\footnotesize\bfseries, text=teal!50!black] at (3.12, 4.07) {93.05\% ($\mathbf{+1.49\%}$ vs.\ Base)};
+
+  \fill[blue!65!black!70, rounded corners=2pt] (0, 3.05) rectangle (2.69, 3.50);
+  \node[anchor=east, font=\footnotesize] at (-0.10, 3.27) {w/o Hierarchical Pos.\ (HPE)};
+  \node[anchor=west, font=\footnotesize] at (2.76, 3.27) {92.69\% ($-0.36\%$ vs.\ Full, $+1.13\%$ vs.\ Base)};
+
+  \fill[cyan!75!blue!80, rounded corners=2pt] (0, 2.25) rectangle (2.60, 2.70);
+  \node[anchor=east, font=\footnotesize] at (-0.10, 2.47) {w/o Contrastive Loss ($\mathcal{L}_{\text{cont}}$)};
+  \node[anchor=west, font=\footnotesize] at (2.67, 2.47) {92.60\% ($-0.45\%$ vs.\ Full, $+1.04\%$ vs.\ Base)};
+
+  \fill[orange!85!red!85, rounded corners=2pt] (0, 1.45) rectangle (2.15, 1.90);
+  \node[anchor=east, font=\footnotesize] at (-0.10, 1.67) {w/o Boundary Loss ($\mathcal{L}_{\text{bound}}$)};
+  \node[anchor=west, font=\footnotesize] at (2.22, 1.67) {92.15\% ($-0.90\%$ vs.\ Full, $+0.59\%$ vs.\ Base)};
+
+  \fill[red!80!black, rounded corners=2pt] (0, 0.65) rectangle (1.01, 1.10);
+  \node[anchor=east, font=\footnotesize\bfseries, text=red!80!black] at (-0.10, 0.87) {w/o Segment Context (SCM)};
+  \node[anchor=west, font=\footnotesize\bfseries, text=red!80!black, fill=white, fill opacity=0.92, text opacity=1.0, inner sep=1.5pt] at (1.08, 0.87) {91.01\% ($\mathbf{-2.04\%}$ vs.\ Full $\blacktriangleleft$ Largest Drop)};
+
+  \draw[black!75, line width=0.7pt] (0, 0.30) -- (0, 4.45);
+\end{tikzpicture}
+\end{document}

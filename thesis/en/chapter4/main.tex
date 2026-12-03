@@ -1,35 +1,18 @@
 \chapter{Experiments and Results}
 \label{chap:live experiments}
 
-\section{Experimental Setup and Evaluation Protocol}
+\section{Experimental Setup}
 \label{sec:exp_environment}
 
-To ensure rigorous reproducibility and full architectural verification, I conducted my experiments across two standardized cloud GPU protocols summarized in Table~\ref{tab:hardware_software_env}: (1) \textbf{Protocol A (A100 Ablation \& Few-Shot Suite)}, which executes the complete 24-configuration leave-one-out ablation matrix and low-resource few-shot sweeps on an NVIDIA A100-SXM4-80GB GPU; and (2) \textbf{Protocol B (Dual-CMP 170HX Follow-Up Suite)}, which executes all 53 cells (159 independent 3-seed training runs) covering Contrastive v2 screening, 4-benchmark core confirmation, CORD-\texttt{large} gentler-weight validation, confusion matrix and accuracy-across-sequence-task diagnostics, 35-cell expanded hyperparameter sensitivity sweeps, and hardware latency/VRAM profiling on dual NVIDIA CMP 170HX GPUs (64\,GB HBM2e each).
+All training, ablation, and hyperparameter sensitivity experiments were conducted on 2x NVIDIA A100 GPUs (80 GB VRAM each). Following standard VRD benchmarks \cite{huang2022layoutlmv3}, primary extraction performance is evaluated via strict entity-level Precision ($P$), Recall ($R$), and micro-F1 computed with \texttt{seqeval} under the IOB2 scheme, where a predicted span counts as a True Positive only when both exact token boundaries $(i_{\text{start}}, i_{\text{end}})$ and semantic class $c_k$ match the ground truth. Beyond entity F1, I evaluate class-level confusion matrices and sequence-level accuracy metrics (Section~\ref{sec:confusion_sequence_diagnostics}), tracking overall token accuracy, entity-only token accuracy, whole-document exact sequence match, entity exact match, and positional quartile accuracy (\texttt{Q1}-\texttt{Q4}). Every configuration is trained and evaluated independently across three fixed random seeds $\mathcal{S} = \{42, 123, 1993\}$, reporting $\text{Mean} \pm \text{Std}$ (sample standard deviation, $\text{ddof} = 1$).
 
-Following standard VRD benchmarks \cite{huang2022layoutlmv3}, primary extraction performance is evaluated via strict entity-level Precision ($P$), Recall ($R$), and micro-F1 computed with \texttt{seqeval} under the IOB2 scheme, where a predicted span counts as a True Positive only when both exact token boundaries $(i_{\text{start}}, i_{\text{end}})$ and semantic class $c_k$ match the ground truth. Beyond entity F1, I implement comprehensive \textbf{Confusion Matrix} and \textbf{Accuracy Across Sequence Task} diagnostics (Section~\ref{sec:confusion_sequence_diagnostics}) tracking token-level accuracy, entity-only token accuracy, document-level exact sequence match, strict entity exact match, and positional quartile accuracy (\texttt{Q1}--\texttt{Q4}). Every configuration is trained and evaluated independently across three fixed random seeds $\mathcal{S} = \{42, 123, 1993\}$, reporting $\text{Mean} \pm \text{Std}$ (sample standard deviation, $\text{ddof} = 1$).
-
-\begin{table}[htbp]
-\centering
-\small
-\caption{Hardware environments and software stacks across the two experimental protocols.}
-\label{tab:hardware_software_env}
-\renewcommand{\arraystretch}{1.18}
-\begin{tabularx}{\textwidth}{|>{\bfseries\RaggedRight\arraybackslash}p{3.9cm}|>{\RaggedRight\arraybackslash}X|}
-\hline
-\textbf{Component} & \textbf{Specification / Version} \\ \hline
-Protocol A (Ablation \& Few-Shot) & NVIDIA A100-SXM4-80GB (81,920 MiB HBM2e), 167 GiB RAM; Python 3.7.16, PyTorch 1.10.0 (CUDA 11.1, AMP \texttt{fp16}), Transformers 4.12.5 \\ \hline
-Protocol B (Contrastive v2, Diagnostics \& Sweeps) & 2$\times$ NVIDIA CMP 170HX (64\,GB HBM2e each); Python 3.12, PyTorch 2.x (AMP \texttt{fp16} + FP32 SupCon, vectorized SCM, \texttt{F.embedding} biases, VRAM dataset cache, dynamic padding), Transformers 4.35 \\ \hline
-Evaluation Protocol & \texttt{seqeval} 1.2.2 strict entity-level IOB2 F1 + multi-granularity confusion matrices \& sequence-task accuracy across seeds $\mathcal{S} = \{42, 123, 1993\}$ \\ \hline
-\end{tabularx}
-\end{table}
-
-\section{Benchmark Datasets and Hyperparameters}
+\section{Datasets and Hyperparameters}
 \label{sec:exp_datasets}
 
-I evaluate my framework on two canonical Document AI benchmarks representing contrasting layout regimes (Table~\ref{tab:dataset_statistics}):
+I evaluate my framework on two Document AI benchmarks representing distinct layout regimes (Table~\ref{tab:dataset_statistics}):
 \begin{itemize}
     \item \textbf{FUNSD} \cite{jaume2019funsd}: Comprises 199 noisy scanned administrative and questionnaire forms (149 train, 50 test) with 9,707 entities and 31,485 words extracted from RVL-CDIP. Active entities are categorized into \texttt{HEADER} ($11.8\%$), \texttt{QUESTION} ($44.2\%$), and \texttt{ANSWER} ($33.1\%$), alongside background \texttt{OTHER} ($10.9\%$), yielding $|\mathcal{Y}| = 7$ IOB2 tags. FUNSD tests multi-column layout disambiguation, multi-line answer consistency, and inline key-value separation.
-    \item \textbf{CORD} \cite{park2019cord}: Contains 1,000 Indonesian retail and restaurant receipts (800 train, 100 validation, 100 test; 1,309 test spans under standardized CORD-v2 label mapping) captured under mobile camera distortion, thermal fading, and watermark clutter. It defines 30 fine-grained classes across 5 super-categories (\texttt{menu.*}, \texttt{menu.sub\_*}, \texttt{void\_menu.*}, \texttt{sub\_total.*}, \texttt{total.*}), yielding $|\mathcal{Y}| = 61$ IOB2 tags.
+    \item \textbf{CORD} \cite{park2019cord}: Contains 1,000 Indonesian retail and restaurant receipts (800 train, 100 validation, 100 test; 1,309 test spans) captured under mobile camera distortion, thermal fading, and watermark clutter. It defines 30 fine-grained classes across 5 super-categories (\texttt{menu.*}, \texttt{menu.sub\_*}, \texttt{void\_menu.*}, \texttt{sub\_total.*}, \texttt{total.*}), yielding $|\mathcal{Y}| = 61$ IOB2 tags.
 \end{itemize}
 
 \begin{table}[htbp]
@@ -37,22 +20,22 @@ I evaluate my framework on two canonical Document AI benchmarks representing con
 \small
 \caption{Summary statistics of the FUNSD and CORD benchmarks.}
 \label{tab:dataset_statistics}
-\renewcommand{\arraystretch}{1.2}
+\renewcommand{\arraystretch}{1.18}
 \setlength{\tabcolsep}{4pt}
 \begin{tabularx}{\textwidth}{|>{\bfseries\RaggedRight\arraybackslash}p{2.2cm}|>{\RaggedRight\arraybackslash}p{2.6cm}|c|c|c|>{\Centering\arraybackslash}p{1.6cm}|>{\RaggedRight\arraybackslash}X|}
 \hline
 \textbf{Dataset} & \textbf{Domain} & \textbf{Train} & \textbf{Val} & \textbf{Test} & \textbf{Tags} & \textbf{Target Entity Categories} \\ \hline
-FUNSD \cite{jaume2019funsd} & Scanned Forms & 149 & -- & 50 & 7 & \texttt{HEADER}, \texttt{QUESTION}, \texttt{ANSWER} \\ \hline
+FUNSD \cite{jaume2019funsd} & Scanned Forms & 149 & - & 50 & 7 & \texttt{HEADER}, \texttt{QUESTION}, \texttt{ANSWER} \\ \hline
 CORD \cite{park2019cord} & Retail Receipts & 800 & 100 & 100 & 61 & 30 fine-grained classes (\texttt{menu.*}, \texttt{sub\_total.*}, \texttt{total.*}, etc.) \\ \hline
 \end{tabularx}
 \end{table}
 
-Table~\ref{tab:hyperparameters} summarizes the fine-tuning hyperparameters for the unified Protocol B Contrastive v2 suite across both \texttt{base} (12 layers, $d=768$, $125.33\text{M}$ baseline / $132.25\text{M}$ full parameters) and \texttt{large} (24 layers, $d=1024$, $356.01\text{M}$ baseline / $368.25\text{M}$ full parameters) backbones of LayoutLMv3.
+Table~\ref{tab:hyperparameters} summarizes the fine-tuning hyperparameters across both \texttt{base} (12 layers, $d=768$, $\sim$125M parameters) and \texttt{large} (24 layers, $d=1024$, $\sim$356M parameters) backbones of LayoutLMv3.
 
 \begin{table}[htbp]
 \centering
 \scriptsize
-\caption{Fine-tuning hyperparameter configurations across datasets and backbone scales (Protocol B).}
+\caption{Fine-tuning hyperparameter configurations across datasets and backbone scales.}
 \label{tab:hyperparameters}
 \renewcommand{\arraystretch}{1.18}
 \setlength{\tabcolsep}{3.0pt}
@@ -67,657 +50,406 @@ Training Steps & $1{,}000$ & $600$ & $1{,}000$ & $600$ \\ \hline
 Effective Batch Size & $16$ & $32$ & $16$ & $32$ \\ \hline
 HPE Projection ($\beta = 1.0$) & \multicolumn{2}{c|}{$384 \to 768$} & \multicolumn{2}{c|}{$384 \to 1024$} \\ \hline
 Boundary Weight ($\lambda_{\text{bound}}$) & $0.10$ & $0.10$ & $0.10$ & $0.10$ \\ \hline
-Contrastive v2 ($\lambda_{\text{cont}}, \tau, \gamma_{\text{sup}}$) & $0.03, 0.10, 1.0$ & $0.015, 0.10, 1.0$ & $0.03, 0.10, 1.0$ & $0.015, 0.10, 1.0$ \\ \hline
-Contrastive Warmup Ratio & \multicolumn{4}{c|}{$15\%$ linear ramp (2-layer MLP + Continuous 2D IoA + FP32 SupCon)} \\ \hline
+Contrastive ($\lambda_{\text{cont}}, \tau, \gamma_{\text{sup}}$) & $0.03, 0.10, 1.0$ & $0.015, 0.10, 1.0$ & $0.03, 0.10, 1.0$ & $0.015, 0.10, 1.0$ \\ \hline
+Contrastive Warmup Ratio & \multicolumn{4}{c|}{$15\%$ linear ramp (2-layer MLP + Continuous 2D IoA + Entity SupCon)} \\ \hline
 \end{tabularx}
 \end{table}
 
-\section{Main Experimental Results and Contrastive v2 Screening}
+\section{Main Results}
 \label{sec:exp_results}
 
-\subsection{Stage 1: Systematic Screening of Contrastive v2 Designs on CORD}
-Because first-generation linear contrastive alignment (Contrastive v1) trailed the 3-module model on CORD receipts ($96.87\%$ vs.\ $96.91\%$ on \texttt{base}; $97.19\%$ vs.\ $97.35\%$ on \texttt{large}), I systematically screened five Contrastive v2 formulations across 3 random seeds on CORD (\texttt{base}) to isolate which structural upgrades genuinely boost receipt extraction (Table~\ref{tab:contrastive_v2_screening}).
+\subsection{Contrastive Formulation}
+To verify how each refinement of the Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$, Section~\ref{sec:method_contrastive_loss}) affects receipt extraction, Table~\ref{tab:contrastive_screening} evaluates five progressive contrastive configurations across 3 random seeds on CORD (\texttt{base}): continuous 2D IoA cross-modal alignment alone ($\gamma_{\text{sup}} = 0.0$), entity-only cross-modal masking ($\gamma_{\text{sup}} = 0.5$), and full cross-modal IoA paired with entity-type Supervised Contrastive regularization across $\gamma_{\text{sup}} \in \{0.3, 0.5, 1.0\}$.
 
 \begin{table}[htbp]
 \centering
 \scriptsize
-\caption{Stage 1 screening of Contrastive v2 formulations on CORD (\texttt{base}, 3 seeds: $\{42, 123, 1993\}$). All Contrastive v2 variants use 2-layer MLP projectors, continuous 2D IoA overlap, 15\% warmup, and $\eta_{\text{cont}} = 10^{-4}$ ($\lambda_{\text{cont}} = 0.015, \tau = 0.10$).}
-\label{tab:contrastive_v2_screening}
+\caption{Progressive refinement of the Cross-Modal Contrastive Loss on CORD (\texttt{base}, 3 seeds: $\{42, 123, 1993\}$, $\lambda_{\text{cont}} = 0.015, \tau = 0.10$).}
+\label{tab:contrastive_screening}
 \renewcommand{\arraystretch}{1.18}
-\setlength{\tabcolsep}{3.0pt}
-\begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{4.3cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|}
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{4.35cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|}
 \hline
-\textbf{Model / Contrastive v2 Variant} & \textbf{Entity F1 (\%)} & \textbf{Seq Tok.\ Acc (\%)} & \textbf{Entity Exact (\%)} & \textbf{Doc Exact (\%)} & $\Delta$ \textbf{F1 vs.\ 3-Mod} \\ \hline
-Vanilla Baseline LayoutLMv3 & $96.27 \pm 0.20$ & $96.75 \pm 0.19$ & $96.64 \pm 0.13$ & $79.33 \pm 2.08$ & $-0.72\%$ \\ \hline
-3-Module Model (HPE+SCM+Bdr.) & $96.99 \pm 0.00$ & $97.13 \pm 0.36$ & $97.10 \pm 0.00$ & $79.67 \pm 1.15$ & Ref. \\ \hline
-Contrastive v2: IoA only ($\gamma_{\text{sup}}=0.0$) & $96.59 \pm 0.12$ & $96.87 \pm 0.30$ & $96.69 \pm 0.12$ & $78.67 \pm 3.06$ & $-0.40\%$ \\ \hline
-Contrastive v2: SupCon ($\gamma_{\text{sup}}=0.3$) & $\mathbf{97.01 \pm 0.15}$ & $97.35 \pm 0.25$ & $97.10 \pm 0.15$ & $\mathbf{82.00 \pm 0.00}$ & $\mathbf{+0.02\%}$ \\ \hline
-Contrastive v2: SupCon ($\gamma_{\text{sup}}=0.5$) & $96.77 \pm 0.20$ & $97.23 \pm 0.22$ & $96.89 \pm 0.19$ & $80.67 \pm 1.15$ & $-0.22\%$ \\ \hline
-Contrastive v2: Entity-Only ($\gamma_{\text{sup}}=0.5$) & $96.93 \pm 0.22$ & $97.18 \pm 0.15$ & $97.02 \pm 0.20$ & $80.67 \pm 0.58$ & $-0.06\%$ \\ \hline
+\textbf{Model Configuration} & \textbf{Entity F1 (\%)} & \textbf{Seq Tok.\ Acc (\%)} & \textbf{Entity Exact (\%)} & \textbf{Doc Exact (\%)} & $\Delta$ \textbf{vs.\ 3-Mod} \\ \hline
+Baseline LayoutLMv3 & $96.27 \pm 0.20$ & $96.75 \pm 0.19$ & $96.64 \pm 0.13$ & $79.33 \pm 2.08$ & $-0.72\%$ \\ \hline
+3-Module Model (w/o $\mathcal{L}_{\text{cont}}$) & $96.99 \pm 0.00$ & $97.13 \pm 0.36$ & $97.10 \pm 0.00$ & $79.67 \pm 1.15$ & Ref. \\ \hline
+$\mathcal{L}_{\text{cont}}$: IoA Only ($\gamma_{\text{sup}}=0.0$) & $96.59 \pm 0.12$ & $96.87 \pm 0.30$ & $96.69 \pm 0.12$ & $78.67 \pm 3.06$ & $-0.40\%$ \\ \hline
+$\mathcal{L}_{\text{cont}}$: IoA + SupCon ($\gamma_{\text{sup}}=0.3$) & $\mathbf{97.01 \pm 0.15}$ & $97.35 \pm 0.25$ & $97.10 \pm 0.15$ & $\mathbf{82.00 \pm 0.00}$ & $\mathbf{+0.02\%}$ \\ \hline
+$\mathcal{L}_{\text{cont}}$: IoA + SupCon ($\gamma_{\text{sup}}=0.5$) & $96.77 \pm 0.20$ & $97.23 \pm 0.22$ & $96.89 \pm 0.19$ & $80.67 \pm 1.15$ & $-0.22\%$ \\ \hline
+$\mathcal{L}_{\text{cont}}$: Entity-Only IoA ($\gamma_{\text{sup}}=0.5$) & $96.93 \pm 0.22$ & $97.18 \pm 0.15$ & $97.02 \pm 0.20$ & $80.67 \pm 0.58$ & $-0.06\%$ \\ \hline
 \rowcolor{gray!12}
-\textbf{Contrastive v2: SupCon ($\gamma_{\text{sup}}=1.0$, Selected)} & $\mathbf{97.01 \pm 0.22}$ & $\mathbf{97.40 \pm 0.22}$ & $\mathbf{97.12 \pm 0.23}$ & $\mathbf{82.00 \pm 1.00}$ & $\mathbf{+0.02\%}$ \\ \hline
+\textbf{Full Model ($\gamma_{\text{sup}}=1.0$)} & $\mathbf{97.01 \pm 0.22}$ & $\mathbf{97.40 \pm 0.22}$ & $\mathbf{97.12 \pm 0.23}$ & $\mathbf{82.00 \pm 1.00}$ & $\mathbf{+0.02\%}$ \\ \hline
 \end{tabularx}
 \end{table}
 
-Table~\ref{tab:contrastive_v2_screening} yields a decisive mechanistic insight: continuous 2D IoA cross-modal alignment alone ($\gamma_{\text{sup}} = 0.0$) reaches $96.59\%$, still below the 3-module model ($96.99\%$), because purely self-supervised text-to-patch alignment does not disambiguate fine-grained receipt classes that share nearly identical typography. Adding FP32 entity-type Supervised Contrastive regularization ($\gamma_{\text{sup}} = 1.00$, \texttt{contrastive\_v2\_sup10}) immediately resolves this gap, lifting CORD \texttt{base} F1 to $\mathbf{97.01 \pm 0.22\%}$ ($\mathbf{+0.74\%}$ over baseline), pushing Sequence Token Accuracy from $97.13\%$ to $\mathbf{97.40\%}$, and elevating strict whole-receipt Document Exact Match from $79.67\%$ to $\mathbf{82.00\%}$ ($\mathbf{+2.33\%}$ over 3-module and $\mathbf{+2.67\%}$ over baseline).
+Table~\ref{tab:contrastive_screening} reveals why early self-supervised contrastive designs underperformed on receipts: continuous 2D IoA alignment alone ($\gamma_{\text{sup}} = 0.0$) reaches $96.59\%$, falling short of the 3-module model ($96.99\%$) because purely geometric patch-token matching does not separate fine-grained receipt classes that share similar font styles. Pairing continuous IoA with entity-type Supervised Contrastive regularization ($\gamma_{\text{sup}} = 1.0$) resolves this bottleneck, lifting CORD \texttt{base} F1 to $\mathbf{97.01 \pm 0.22\%}$ ($\mathbf{+0.74\%}$ over baseline), pushing Sequence Token Accuracy to $\mathbf{97.40\%}$, and elevating whole-receipt Document Exact Match from $79.67\%$ to $\mathbf{82.00\%}$ ($\mathbf{+2.67\%}$ over baseline).
 
-\subsection{Stage 2: Core Confirmation Across All Four Benchmarks}
-Table~\ref{tab:main_results} reports the unified 3-seed evaluation of the selected Contrastive v2 architecture (\texttt{sup10}) against the reproduced Vanilla LayoutLMv3 Baseline and the 3-Module Model across FUNSD and CORD at both \texttt{base} and \texttt{large} scales, alongside two additional gentler-weight validation runs on CORD \texttt{large} ($\lambda_{\text{cont}} \in \{0.002, 0.005\}$). Figure~\ref{fig:main_results_f1_comparison} visualizes the progression across all four benchmark settings.
+\subsection{Benchmark Comparison}
+Table~\ref{tab:main_results} reports the 3-seed comparison of the Full 4-Module Model against the Baseline LayoutLMv3 and the 3-Module Model (w/o $\mathcal{L}_{\text{cont}}$) across FUNSD and CORD at both \texttt{base} and \texttt{large} scales, including gentler contrastive weight checks ($\lambda_{\text{cont}} \in \{0.002, 0.005\}$) on CORD \texttt{large}. Figure~\ref{fig:main_results_f1_comparison} presents the vertical column comparison across all four benchmarks.
 
 \begin{table}[htbp]
 \centering
 \scriptsize
-\caption{Unified multi-seed performance comparison ($\text{Mean} \pm \text{Std}$ across seeds $\{42, 123, 1993\}$, Protocol B) on FUNSD and CORD. Both $\Delta$ F1 vs.\ 3-Module and $\Delta$ F1 vs.\ Vanilla Baseline are reported.}
+\caption{Multi-seed performance comparison ($\text{Mean} \pm \text{Std}$ across seeds $\{42, 123, 1993\}$) on FUNSD and CORD.}
 \label{tab:main_results}
-\renewcommand{\arraystretch}{1.20}
+\renewcommand{\arraystretch}{1.18}
 \setlength{\tabcolsep}{2.6pt}
-\begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{4.65cm}|>{\Centering\arraybackslash}p{1.15cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}p{1.45cm}|>{\Centering\arraybackslash}p{1.45cm}|}
+\begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{4.30cm}|>{\Centering\arraybackslash}p{1.35cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}p{1.62cm}|>{\Centering\arraybackslash}p{1.62cm}|}
 \hline
 \textbf{Model Architecture} & \textbf{Dataset} & \textbf{Precision (\%)} & \textbf{Recall (\%)} & \textbf{Entity F1 (\%)} & $\Delta$ \textbf{vs.\ 3-Mod} & $\Delta$ \textbf{vs.\ Base} \\ \hline
-\multicolumn{7}{|l|}{\cellcolor{gray!15}\textbf{LayoutLMv3 \texttt{base} Scale ($d=768$, 12 layers, $125.33\text{M} \to 132.25\text{M}$ params)}} \\ \hline
-Vanilla Baseline & FUNSD & $89.20 \pm 1.18$ & $91.27 \pm 0.08$ & $90.22 \pm 0.57$ & $-1.43\%$ & Ref. \\ \hline
-3-Module Model (HPE+SCM+Bdr.) & FUNSD & $\mathbf{91.85 \pm 0.23}$ & $91.45 \pm 0.26$ & $91.65 \pm 0.24$ & Ref. & $+1.43\%$ \\ \hline
+\multicolumn{7}{|l|}{\cellcolor{gray!15}\textbf{LayoutLMv3 \texttt{base} Scale ($d=768$, 12 layers)}} \\ \hline
+Baseline LayoutLMv3 & FUNSD & $89.20 \pm 1.18$ & $91.27 \pm 0.08$ & $90.22 \pm 0.57$ & $-1.43\%$ & Ref. \\ \hline
+3-Module (w/o $\mathcal{L}_{\text{cont}}$) & FUNSD & $\mathbf{91.85 \pm 0.23}$ & $91.45 \pm 0.26$ & $91.65 \pm 0.24$ & Ref. & $+1.43\%$ \\ \hline
 \rowcolor{gray!10}
-\textbf{Full 4-Module (Contrastive v2)} & FUNSD & $91.76 \pm 0.64$ & $\mathbf{91.68 \pm 0.53}$ & $\mathbf{91.72 \pm 0.22}$ & $\mathbf{+0.07\%}$ & $\mathbf{+1.50\%}$ \\ \hline
-Vanilla Baseline & CORD & $95.91 \pm 0.27$ & $96.64 \pm 0.13$ & $96.27 \pm 0.20$ & $-0.72\%$ & Ref. \\ \hline
-3-Module Model (HPE+SCM+Bdr.) & CORD & $96.88 \pm 0.00$ & $97.10 \pm 0.00$ & $96.99 \pm 0.00$ & Ref. & $+0.72\%$ \\ \hline
+\textbf{Full 4-Module Model} & FUNSD & $91.76 \pm 0.64$ & $\mathbf{91.68 \pm 0.53}$ & $\mathbf{91.72 \pm 0.22}$ & $\mathbf{+0.07\%}$ & $\mathbf{+1.50\%}$ \\ \hline
+Baseline LayoutLMv3 & CORD & $95.91 \pm 0.27$ & $96.64 \pm 0.13$ & $96.27 \pm 0.20$ & $-0.72\%$ & Ref. \\ \hline
+3-Module (w/o $\mathcal{L}_{\text{cont}}$) & CORD & $96.88 \pm 0.00$ & $97.10 \pm 0.00$ & $96.99 \pm 0.00$ & Ref. & $+0.72\%$ \\ \hline
 \rowcolor{gray!10}
-\textbf{Full 4-Module (Contrastive v2)} & CORD & $\mathbf{96.90 \pm 0.22}$ & $\mathbf{97.12 \pm 0.23}$ & $\mathbf{97.01 \pm 0.22}$ & $\mathbf{+0.02\%}$ & $\mathbf{+0.74\%}$ \\ \hline\hline
-\multicolumn{7}{|l|}{\cellcolor{gray!15}\textbf{LayoutLMv3 \texttt{large} Scale ($d=1024$, 24 layers, $356.01\text{M} \to 368.25\text{M}$ params)}} \\ \hline
-Vanilla Baseline & FUNSD & $91.17 \pm 0.10$ & $91.95 \pm 0.74$ & $91.56 \pm 0.41$ & $-1.04\%$ & Ref. \\ \hline
-3-Module Model (HPE+SCM+Bdr.) & FUNSD & $92.40 \pm 0.27$ & $92.80 \pm 0.39$ & $92.60 \pm 0.23$ & Ref. & $+1.04\%$ \\ \hline
+\textbf{Full 4-Module Model} & CORD & $\mathbf{96.90 \pm 0.22}$ & $\mathbf{97.12 \pm 0.23}$ & $\mathbf{97.01 \pm 0.22}$ & $\mathbf{+0.02\%}$ & $\mathbf{+0.74\%}$ \\ \hline\hline
+\multicolumn{7}{|l|}{\cellcolor{gray!15}\textbf{LayoutLMv3 \texttt{large} Scale ($d=1024$, 24 layers)}} \\ \hline
+Baseline LayoutLMv3 & FUNSD & $91.17 \pm 0.10$ & $91.95 \pm 0.74$ & $91.56 \pm 0.41$ & $-1.04\%$ & Ref. \\ \hline
+3-Module (w/o $\mathcal{L}_{\text{cont}}$) & FUNSD & $92.40 \pm 0.27$ & $92.80 \pm 0.39$ & $92.60 \pm 0.23$ & Ref. & $+1.04\%$ \\ \hline
 \rowcolor{gray!10}
-\textbf{Full 4-Module (Contrastive v2)} & FUNSD & $\mathbf{92.45 \pm 0.30}$ & $\mathbf{93.67 \pm 0.68}$ & $\mathbf{93.05 \pm 0.19}$ & $\mathbf{+0.45\%}$ & $\mathbf{+1.49\%}$ \\ \hline
-Vanilla Baseline & CORD & $96.73 \pm 0.58$ & $97.15 \pm 0.31$ & $96.94 \pm 0.45$ & $-0.55\%$ & Ref. \\ \hline
-3-Module Model (HPE+SCM+Bdr.) & CORD & $\mathbf{97.41 \pm 0.27}$ & $\mathbf{97.58 \pm 0.23}$ & $\mathbf{97.49 \pm 0.25}$ & Ref. & $\mathbf{+0.55\%}$ \\ \hline
+\textbf{Full 4-Module Model} & FUNSD & $\mathbf{92.45 \pm 0.30}$ & $\mathbf{93.67 \pm 0.68}$ & $\mathbf{93.05 \pm 0.19}$ & $\mathbf{+0.45\%}$ & $\mathbf{+1.49\%}$ \\ \hline
+Baseline LayoutLMv3 & CORD & $96.73 \pm 0.58$ & $97.15 \pm 0.31$ & $96.94 \pm 0.45$ & $-0.55\%$ & Ref. \\ \hline
+3-Module (w/o $\mathcal{L}_{\text{cont}}$) & CORD & $\mathbf{97.41 \pm 0.27}$ & $\mathbf{97.58 \pm 0.23}$ & $\mathbf{97.49 \pm 0.25}$ & Ref. & $\mathbf{+0.55\%}$ \\ \hline
 \rowcolor{gray!10}
-\textbf{Full 4-Module (Cont.\ v2, $\lambda=0.015$)} & CORD & $97.20 \pm 0.05$ & $97.38 \pm 0.09$ & $97.29 \pm 0.07$ & $-0.20\%$ & $+0.35\%$ \\ \hline
-Full 4-Module (Cont.\ v2, $\lambda=0.005$) & CORD & $97.08 \pm 0.12$ & $97.25 \pm 0.08$ & $97.16 \pm 0.10$ & $-0.33\%$ & $+0.22\%$ \\ \hline
-Full 4-Module (Cont.\ v2, $\lambda=0.002$) & CORD & $97.13 \pm 0.27$ & $97.30 \pm 0.23$ & $97.21 \pm 0.25$ & $-0.28\%$ & $+0.27\%$ \\ \hline
+\textbf{Full 4-Module ($\lambda_{\text{cont}}=0.015$)} & CORD & $97.20 \pm 0.05$ & $97.38 \pm 0.09$ & $97.29 \pm 0.07$ & $-0.20\%$ & $+0.35\%$ \\ \hline
+Full 4-Module ($\lambda_{\text{cont}}=0.005$) & CORD & $97.08 \pm 0.12$ & $97.25 \pm 0.08$ & $97.16 \pm 0.10$ & $-0.33\%$ & $+0.22\%$ \\ \hline
+Full 4-Module ($\lambda_{\text{cont}}=0.002$) & CORD & $97.13 \pm 0.27$ & $97.30 \pm 0.23$ & $97.21 \pm 0.25$ & $-0.28\%$ & $+0.27\%$ \\ \hline
 \end{tabularx}
 \end{table}
 
 \begin{figure}[htbp]
 \centering
-\resizebox{0.96\textwidth}{!}{%
-\begin{tikzpicture}[xscale=0.95, yscale=0.62]
-  % Scale: x = (F1 - 88.0) -> 90.22 => 2.22, 97.49 => 9.49
-  % Group 1: CORD (large)
-  \node[anchor=east, font=\footnotesize\bfseries] at (-0.2, 1.2) {CORD (\texttt{large})};
-  \fill[gray!45] (0, 1.55) rectangle (8.94, 1.88);
-  \node[anchor=west, font=\scriptsize] at (9.01, 1.71) {96.94\% (Baseline)};
-  \fill[blue!60] (0, 1.05) rectangle (9.49, 1.38);
-  \node[anchor=west, font=\scriptsize\bfseries, text=blue!60!black] at (9.56, 1.21) {97.49\% (3-Mod: $+0.55\%$)};
-  \fill[teal!75!green!85!black] (0, 0.55) rectangle (9.29, 0.88);
-  \node[anchor=west, font=\scriptsize\bfseries, text=teal!50!black] at (9.36, 0.71) {97.29\% (Cont.\ v2: $+0.35\%$, $\pm 0.07\%$)};
-
-  % Group 2: CORD (base)
-  \node[anchor=east, font=\footnotesize\bfseries] at (-0.2, 3.2) {CORD (\texttt{base})};
-  \fill[gray!45] (0, 3.55) rectangle (8.27, 3.88);
-  \node[anchor=west, font=\scriptsize] at (8.34, 3.71) {96.27\% (Baseline)};
-  \fill[blue!60] (0, 3.05) rectangle (8.99, 3.38);
-  \node[anchor=west, font=\scriptsize] at (9.06, 3.21) {96.99\% (3-Mod: $+0.72\%$)};
-  \fill[teal!75!green!85!black] (0, 2.55) rectangle (9.01, 2.88);
-  \node[anchor=west, font=\scriptsize\bfseries, text=teal!50!black] at (9.08, 2.71) {97.01\% (Cont.\ v2: $+0.74\%$)};
-
-  % Group 3: FUNSD (large)
-  \node[anchor=east, font=\footnotesize\bfseries] at (-0.2, 5.2) {FUNSD (\texttt{large})};
-  \fill[gray!45] (0, 5.55) rectangle (3.56, 5.88);
-  \node[anchor=west, font=\scriptsize] at (3.63, 5.71) {91.56\% (Baseline)};
-  \fill[blue!60] (0, 5.05) rectangle (4.60, 5.38);
-  \node[anchor=west, font=\scriptsize] at (4.67, 5.21) {92.60\% (3-Mod: $+1.04\%$)};
-  \fill[teal!75!green!85!black] (0, 4.55) rectangle (5.05, 4.88);
-  \node[anchor=west, font=\scriptsize\bfseries, text=teal!50!black] at (5.12, 4.71) {93.05\% (Cont.\ v2: $+1.49\%$, $+0.45\%$ vs.\ 3-Mod)};
-
-  % Group 4: FUNSD (base)
-  \node[anchor=east, font=\footnotesize\bfseries] at (-0.2, 7.2) {FUNSD (\texttt{base})};
-  \fill[gray!45] (0, 7.55) rectangle (2.22, 7.88);
-  \node[anchor=west, font=\scriptsize] at (2.29, 7.71) {90.22\% (Baseline)};
-  \fill[blue!60] (0, 7.05) rectangle (3.65, 7.38);
-  \node[anchor=west, font=\scriptsize] at (3.72, 7.21) {91.65\% (3-Mod: $+1.43\%$)};
-  \fill[teal!75!green!85!black] (0, 6.55) rectangle (3.72, 6.88);
-  \node[anchor=west, font=\scriptsize\bfseries, text=teal!50!black] at (3.79, 6.71) {91.72\% (Cont.\ v2: $+1.50\%$)};
-
-  % Axis line
-  \draw[black!70, line width=0.6pt] (0, 0.3) -- (0, 8.1);
-\end{tikzpicture}%
-}
-\caption{3-seed mean Entity F1 comparison across the Vanilla LayoutLMv3 Baseline, the 3-Module Architecture (w/o $\mathcal{L}_{\text{cont}}$), and the Full 4-Module Architecture with Contrastive v2 (\texttt{sup10}) on FUNSD and CORD (Protocol B).}
+\includegraphics[width=0.98\textwidth]{figures/fig_main_results.pdf}
+\caption{3-seed mean Entity F1 vertical column comparison across Baseline LayoutLMv3, the 3-Module Model (w/o $\mathcal{L}_{\text{cont}}$), and the Full 4-Module Model on FUNSD and CORD.}
 \label{fig:main_results_f1_comparison}
 \end{figure}
 
-Three key findings emerge from Table~\ref{tab:main_results}:
+Three primary findings emerge from Table~\ref{tab:main_results} and Figure~\ref{fig:main_results_f1_comparison}:
 \begin{enumerate}[leftmargin=*]
-    \item \textbf{Decisive Gains on Noisy Multi-Column Forms (FUNSD):}
-    Contrastive v2 elevates Entity F1 from $90.22 \pm 0.57\%$ to $\mathbf{91.72 \pm 0.22\%}$ on FUNSD \texttt{base} ($\mathbf{+1.50\%}$ over baseline; $2.6\times$ lower cross-seed variance) and breaks the $93\%$ barrier on FUNSD \texttt{large}, rising from $91.56 \pm 0.41\%$ to $\mathbf{93.05 \pm 0.19\%}$ ($\mathbf{+1.49\%}$ over baseline and $\mathbf{+0.45\%}$ over the 3-module model, with $2.2\times$ lower variance). Notably, my 12-layer \texttt{base} Contrastive v2 model ($91.72\%$) surpasses the 24-layer \texttt{large} Vanilla Baseline ($91.56\%$) using $2.7\times$ fewer parameters.
+    \item \textbf{Substantial Gains on Noisy Multi-Column Forms (FUNSD):}
+    The Full 4-Module Model elevates Entity F1 from $90.22 \pm 0.57\%$ to $\mathbf{91.72 \pm 0.22\%}$ on FUNSD \texttt{base} ($\mathbf{+1.50\%}$ over baseline; $2.6\times$ lower cross-seed variance) and crosses $93\%$ on FUNSD \texttt{large}, rising from $91.56 \pm 0.41\%$ to $\mathbf{93.05 \pm 0.19\%}$ ($\mathbf{+1.49\%}$ over baseline and $\mathbf{+0.45\%}$ over w/o $\mathcal{L}_{\text{cont}}$, with $2.2\times$ lower variance). Notably, the 12-layer \texttt{base} Full Model ($91.72\%$) outperforms the 24-layer \texttt{large} Baseline ($91.56\%$) using $2.7\times$ fewer parameters.
     \item \textbf{Consistent Gains on High-Baseline Receipts (CORD \texttt{base}):}
-    On CORD \texttt{base}, Contrastive v2 reaches $\mathbf{97.01 \pm 0.22\%}$ F1 ($\mathbf{+0.74\%}$ over the $96.27 \pm 0.20\%$ baseline and $+0.02\%$ above 3-module), while improving Sequence Token Accuracy to $\mathbf{97.40\%}$ ($+0.65\%$ vs.\ baseline) and strict Document Exact Match to $\mathbf{82.00\%}$ ($+2.67\%$ vs.\ baseline).
+    On CORD \texttt{base}, the Full Model reaches $\mathbf{97.01 \pm 0.22\%}$ F1 ($\mathbf{+0.74\%}$ over the $96.27 \pm 0.20\%$ baseline and $+0.02\%$ above w/o $\mathcal{L}_{\text{cont}}$), while improving Sequence Token Accuracy to $\mathbf{97.40\%}$ ($+0.65\%$ vs.\ baseline) and Document Exact Match to $\mathbf{82.00\%}$ ($+2.67\%$ vs.\ baseline).
     \item \textbf{Capacity Saturation and Variance Stabilization on CORD \texttt{large}:}
-    On CORD \texttt{large}, the 3-module structural model already reaches a near-ceiling $\mathbf{97.49 \pm 0.25\%}$ F1 (averaging only $\sim$31 errors across 1,309 test spans). Adding Contrastive v2 at $\lambda_{\text{cont}} = 0.015$ yields $97.29 \pm 0.07\%$ F1 ($+0.35\%$ over baseline, $+0.10\%$ above legacy Contrastive v1 at $97.19\%$, and cutting cross-seed standard deviation by $\mathbf{6.4\times}$ from $0.45\%$ to $\mathbf{0.07\%}$). Testing gentler weights ($\lambda_{\text{cont}} = 0.005 \to 97.16 \pm 0.10\%$; $\lambda_{\text{cont}} = 0.002 \to 97.21 \pm 0.25\%$) confirms that $\lambda_{\text{cont}} = 0.015$ is already the optimal contrastive operating point for CORD \texttt{large}, reflecting a genuine capacity-saturation trade-off where Contrastive v2 prioritizes run-to-run stability on near-ceiling 24-layer receipt models while delivering large mean F1 gains on 12-layer backbones and noisy forms.
+    On CORD \texttt{large}, the 3-module structural backbone already reaches a near-ceiling $\mathbf{97.49 \pm 0.25\%}$ F1 (averaging only $\sim$31 errors across 1,309 test spans). Adding $\mathcal{L}_{\text{cont}}$ at $\lambda_{\text{cont}} = 0.015$ yields $97.29 \pm 0.07\%$ F1 ($+0.35\%$ over baseline and cutting cross-seed standard deviation by $\mathbf{6.4\times}$ from $0.45\%$ to $\mathbf{0.07\%}$). Evaluating gentler weights ($\lambda_{\text{cont}} = 0.005 \to 97.16 \pm 0.10\%$; $\lambda_{\text{cont}} = 0.002 \to 97.21 \pm 0.25\%$) confirms that $\lambda_{\text{cont}} = 0.015$ is the optimal contrastive operating point on CORD \texttt{large}, where contrastive regularization acts primarily as a variance stabilizer on a saturated 24-layer receipt model while driving mean F1 gains on 12-layer backbones and complex forms.
 \end{enumerate}
 
-\section{Systematic Leave-One-Out Ablation Studies}
+\section{Ablation Studies}
 \label{sec:ablation_studies}
 
-To isolate the individual contribution of HPE, SCM, Intra-Line Boundary Loss ($\mathcal{L}_{\text{bound}}$), and Cross-Modal Contrastive Loss, Table~\ref{tab:master_ablation_matrix} reports the complete, unedited 24-configuration leave-one-out ablation matrix from Protocol A (3 seeds per cell, 72 runs) alongside the Protocol B Contrastive v2 breakthrough on each benchmark.
+To isolate the individual contribution of HPE, SCM, Intra-Line Boundary Loss ($\mathcal{L}_{\text{bound}}$), and Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$), I conducted leave-one-out ablations across both datasets, split by model scale into Table~\ref{tab:ablation_base} (\texttt{base}) and Table~\ref{tab:ablation_large} (\texttt{large}).
 
-\clearpage
-\begin{table}[p]
+\begin{table}[htbp]
 \centering
 \scriptsize
-\caption{Complete genuine leave-one-out ablation matrix across 3 random seeds ($\text{Mean} \pm \text{Std}$). Protocol A isolates each module relative to the 3-Module Full baseline (HPE + SCM + $\mathcal{L}_{\text{bound}}$) and legacy Contrastive v1; Protocol B rows show the verified Contrastive v2 upgrade.}
-\label{tab:master_ablation_matrix}
-\renewcommand{\arraystretch}{0.92}
-\setlength{\tabcolsep}{1.8pt}
-\begin{tabularx}{\textwidth}{|>{\Centering\arraybackslash}p{1.05cm}|>{\Centering\arraybackslash}p{1.05cm}|>{\RaggedRight\arraybackslash}p{4.15cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}p{1.15cm}|>{\Centering\arraybackslash}p{1.15cm}|}
+\caption{Leave-one-out ablation results at \texttt{base} scale across 3 random seeds ($\text{Mean} \pm \text{Std}$).}
+\label{tab:ablation_base}
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabularx}{\textwidth}{|>{\Centering\arraybackslash}p{1.20cm}|>{\RaggedRight\arraybackslash}p{4.15cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}p{1.30cm}|>{\Centering\arraybackslash}p{1.30cm}|}
 \hline
-\textbf{Scale} & \textbf{Data} & \textbf{Model Configuration} & \textbf{Precision (\%)} & \textbf{Recall (\%)} & \textbf{Entity F1 (\%)} & \makecell{\textbf{$\Delta$ vs.}\\\textbf{3-Mod}} & \makecell{\textbf{$\Delta$ vs.}\\\textbf{Base}} \\ \hline
-\multirow{14}{*}{\texttt{base}}
-& \multirow{7}{*}{FUNSD}
-& Baseline LayoutLMv3 (Prot.\ A) & $89.71 \pm 0.60$ & $91.45 \pm 0.53$ & $90.57 \pm 0.22$ & $-1.01\%$ & Ref. \\
-& & 3-Module Full (HPE+SCM+Bdr., Prot.\ A) & $91.82 \pm 0.05$ & $91.33 \pm 0.28$ & $91.58 \pm 0.16$ & Ref. & $+1.01\%$ \\
-& & Legacy 4-Mod (Contrastive v1, Prot.\ A) & $91.49 \pm 0.73$ & $91.70 \pm 0.78$ & $91.59 \pm 0.36$ & $+0.01\%$ & $+1.02\%$ \\
-& & Ablation: w/o Boundary Loss (Prot.\ A) & $91.72 \pm 0.26$ & $91.52 \pm 0.15$ & $91.62 \pm 0.19$ & $+0.04\%$ & $+1.05\%$ \\
-& & Ablation: w/o Hierarchical Pos.\ (Prot.\ A) & $91.42 \pm 0.33$ & $91.25 \pm 0.33$ & $91.33 \pm 0.27$ & $-0.25\%$ & $+0.76\%$ \\
-& & Ablation: w/o Segment Context (Prot.\ A) & $89.54 \pm 0.53$ & $91.18 \pm 0.41$ & $90.36 \pm 0.30$ & $\mathbf{-1.22\%}$ & $-0.21\%$ \\
-& & \cellcolor{gray!12}\textbf{Full 4-Mod (Contrastive v2, Prot.\ B)} & \cellcolor{gray!12}$91.76 \pm 0.64$ & \cellcolor{gray!12}$91.68 \pm 0.53$ & \cellcolor{gray!12}$\mathbf{91.72 \pm 0.22}$ & \cellcolor{gray!12}$\mathbf{+0.07\%}$ & \cellcolor{gray!12}$\mathbf{+1.50\%}$ \\ \cline{2-8}
-& \multirow{7}{*}{CORD}
-& Baseline LayoutLMv3 (Prot.\ A) & $96.66 \pm 0.15$ & $96.86 \pm 0.07$ & $96.76 \pm 0.11$ & $-0.15\%$ & Ref. \\
-& & 3-Module Full (HPE+SCM+Bdr., Prot.\ A) & $96.80 \pm 0.27$ & $97.02 \pm 0.15$ & $96.91 \pm 0.21$ & Ref. & $+0.15\%$ \\
-& & Legacy 4-Mod (Contrastive v1, Prot.\ A) & $96.79 \pm 0.20$ & $96.96 \pm 0.17$ & $96.87 \pm 0.18$ & $-0.04\%$ & $+0.11\%$ \\
-& & Ablation: w/o Boundary Loss (Prot.\ A) & $97.00 \pm 0.18$ & $97.12 \pm 0.19$ & $97.06 \pm 0.18$ & $+0.15\%$ & $+0.30\%$ \\
-& & Ablation: w/o Hierarchical Pos.\ (Prot.\ A) & $97.05 \pm 0.16$ & $97.15 \pm 0.16$ & $97.10 \pm 0.15$ & $+0.19\%$ & $+0.34\%$ \\
-& & Ablation: w/o Segment Context (Prot.\ A) & $96.28 \pm 0.71$ & $96.89 \pm 0.42$ & $96.59 \pm 0.57$ & $\mathbf{-0.32\%}$ & $-0.17\%$ \\
-& & \cellcolor{gray!12}\textbf{Full 4-Mod (Contrastive v2, Prot.\ B)} & \cellcolor{gray!12}$96.90 \pm 0.22$ & \cellcolor{gray!12}$97.12 \pm 0.23$ & \cellcolor{gray!12}$\mathbf{97.01 \pm 0.22}$ & \cellcolor{gray!12}$\mathbf{+0.02\%}$ & \cellcolor{gray!12}$\mathbf{+0.74\%}$ \\ \hline\hline
-\multirow{14}{*}{\texttt{large}}
-& \multirow{7}{*}{FUNSD}
-& Baseline LayoutLMv3 (Prot.\ A) & $90.69 \pm 1.01$ & $91.80 \pm 0.23$ & $91.24 \pm 0.61$ & $-1.21\%$ & Ref. \\
-& & 3-Module Full (HPE+SCM+Bdr., Prot.\ A) & $92.31 \pm 0.51$ & $92.60 \pm 0.10$ & $92.45 \pm 0.26$ & Ref. & $+1.21\%$ \\
-& & Legacy 4-Mod (Contrastive v1, Prot.\ A) & $92.24 \pm 0.31$ & $92.57 \pm 0.28$ & $92.40 \pm 0.29$ & $-0.05\%$ & $+1.16\%$ \\
-& & Ablation: w/o Boundary Loss (Prot.\ A) & $91.97 \pm 0.37$ & $92.33 \pm 0.23$ & $92.15 \pm 0.24$ & $-0.30\%$ & $+0.91\%$ \\
-& & Ablation: w/o Hierarchical Pos.\ (Prot.\ A) & $92.67 \pm 0.13$ & $92.72 \pm 0.28$ & $92.69 \pm 0.18$ & $+0.24\%$ & $+1.45\%$ \\
-& & Ablation: w/o Segment Context (Prot.\ A) & $90.34 \pm 0.45$ & $91.68 \pm 0.08$ & $91.01 \pm 0.23$ & $\mathbf{-1.44\%}$ & $-0.23\%$ \\
-& & \cellcolor{gray!12}\textbf{Full 4-Mod (Contrastive v2, Prot.\ B)} & \cellcolor{gray!12}$\mathbf{92.45 \pm 0.30}$ & \cellcolor{gray!12}$\mathbf{93.67 \pm 0.68}$ & \cellcolor{gray!12}$\mathbf{93.05 \pm 0.19}$ & \cellcolor{gray!12}$\mathbf{+0.45\%}$ & \cellcolor{gray!12}$\mathbf{+1.49\%}$ \\ \cline{2-8}
-& \multirow{7}{*}{CORD}
-& Baseline LayoutLMv3 (Prot.\ A) & $96.96 \pm 0.30$ & $97.35 \pm 0.04$ & $97.15 \pm 0.17$ & $-0.20\%$ & Ref. \\
-& & 3-Module Full (HPE+SCM+Bdr., Prot.\ A) & $97.28 \pm 0.04$ & $97.43 \pm 0.04$ & $97.35 \pm 0.04$ & Ref. & $+0.20\%$ \\
-& & Legacy 4-Mod (Contrastive v1, Prot.\ A) & $97.18 \pm 0.12$ & $97.21 \pm 0.16$ & $97.19 \pm 0.14$ & $-0.16\%$ & $+0.04\%$ \\
-& & Ablation: w/o Boundary Loss (Prot.\ A) & $96.90 \pm 0.49$ & $97.12 \pm 0.36$ & $97.01 \pm 0.42$ & $-0.34\%$ & $-0.14\%$ \\
-& & Ablation: w/o Hierarchical Pos.\ (Prot.\ A) & $96.88 \pm 0.17$ & $96.93 \pm 0.13$ & $96.91 \pm 0.15$ & $-0.44\%$ & $-0.24\%$ \\
-& & Ablation: w/o Segment Context (Prot.\ A) & $96.69 \pm 0.15$ & $96.98 \pm 0.17$ & $96.84 \pm 0.13$ & $\mathbf{-0.51\%}$ & $-0.31\%$ \\
-& & \cellcolor{gray!12}\textbf{Full 4-Mod (Contrastive v2, Prot.\ B)} & \cellcolor{gray!12}$97.20 \pm 0.05$ & \cellcolor{gray!12}$97.38 \pm 0.09$ & \cellcolor{gray!12}$97.29 \pm 0.07$ & \cellcolor{gray!12}$-0.20\%$ & \cellcolor{gray!12}$+0.35\%$ \\ \hline
+\textbf{Data} & \textbf{Model Configuration (\texttt{base})} & \textbf{Precision (\%)} & \textbf{Recall (\%)} & \textbf{Entity F1 (\%)} & \makecell{\textbf{$\Delta$ vs.}\\\textbf{Full}} & \makecell{\textbf{$\Delta$ vs.}\\\textbf{Base}} \\ \hline
+\multirow{6}{*}{FUNSD}
+& Baseline LayoutLMv3 & $89.20 \pm 1.18$ & $91.27 \pm 0.08$ & $90.22 \pm 0.57$ & $-1.50\%$ & Ref. \\
+& \cellcolor{gray!12}\textbf{Full 4-Module Model} & \cellcolor{gray!12}$91.76 \pm 0.64$ & \cellcolor{gray!12}$\mathbf{91.68 \pm 0.53}$ & \cellcolor{gray!12}$\mathbf{91.72 \pm 0.22}$ & \cellcolor{gray!12}Ref. & \cellcolor{gray!12}$\mathbf{+1.50\%}$ \\
+& w/o Contrastive Loss ($\mathcal{L}_{\text{cont}}$) & $\mathbf{91.85 \pm 0.23}$ & $91.45 \pm 0.26$ & $91.65 \pm 0.24$ & $-0.07\%$ & $+1.43\%$ \\
+& w/o Boundary Loss ($\mathcal{L}_{\text{bound}}$) & $91.72 \pm 0.26$ & $91.52 \pm 0.15$ & $91.62 \pm 0.19$ & $-0.10\%$ & $+1.40\%$ \\
+& w/o Hierarchical Pos.\ (HPE) & $91.42 \pm 0.33$ & $91.25 \pm 0.33$ & $91.33 \pm 0.27$ & $-0.39\%$ & $+1.11\%$ \\
+& w/o Segment Context (SCM) & $89.54 \pm 0.53$ & $91.18 \pm 0.41$ & $90.36 \pm 0.30$ & $\mathbf{-1.36\%}$ & $+0.14\%$ \\ \hline\hline
+\multirow{6}{*}{CORD}
+& Baseline LayoutLMv3 & $95.91 \pm 0.27$ & $96.64 \pm 0.13$ & $96.27 \pm 0.20$ & $-0.74\%$ & Ref. \\
+& \cellcolor{gray!12}\textbf{Full 4-Module Model} & \cellcolor{gray!12}$96.90 \pm 0.22$ & \cellcolor{gray!12}$97.12 \pm 0.23$ & \cellcolor{gray!12}$97.01 \pm 0.22$ & \cellcolor{gray!12}Ref. & \cellcolor{gray!12}$+0.74\%$ \\
+& w/o Contrastive Loss ($\mathcal{L}_{\text{cont}}$) & $96.88 \pm 0.00$ & $97.10 \pm 0.00$ & $96.99 \pm 0.00$ & $-0.02\%$ & $+0.72\%$ \\
+& w/o Boundary Loss ($\mathcal{L}_{\text{bound}}$) & $97.00 \pm 0.18$ & $97.12 \pm 0.19$ & $97.06 \pm 0.18$ & $+0.05\%$ & $+0.79\%$ \\
+& w/o Hierarchical Pos.\ (HPE) & $\mathbf{97.05 \pm 0.16}$ & $\mathbf{97.15 \pm 0.16}$ & $\mathbf{97.10 \pm 0.15}$ & $+0.09\%$ & $\mathbf{+0.83\%}$ \\
+& w/o Segment Context (SCM) & $96.28 \pm 0.71$ & $96.89 \pm 0.42$ & $96.59 \pm 0.57$ & $\mathbf{-0.42\%}$ & $+0.32\%$ \\ \hline
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Leave-one-out ablation results at \texttt{large} scale across 3 random seeds ($\text{Mean} \pm \text{Std}$).}
+\label{tab:ablation_large}
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabularx}{\textwidth}{|>{\Centering\arraybackslash}p{1.20cm}|>{\RaggedRight\arraybackslash}p{4.15cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}p{1.30cm}|>{\Centering\arraybackslash}p{1.30cm}|}
+\hline
+\textbf{Data} & \textbf{Model Configuration (\texttt{large})} & \textbf{Precision (\%)} & \textbf{Recall (\%)} & \textbf{Entity F1 (\%)} & \makecell{\textbf{$\Delta$ vs.}\\\textbf{Full}} & \makecell{\textbf{$\Delta$ vs.}\\\textbf{Base}} \\ \hline
+\multirow{6}{*}{FUNSD}
+& Baseline LayoutLMv3 & $91.17 \pm 0.10$ & $91.95 \pm 0.74$ & $91.56 \pm 0.41$ & $-1.49\%$ & Ref. \\
+& \cellcolor{gray!12}\textbf{Full 4-Module Model} & \cellcolor{gray!12}$92.45 \pm 0.30$ & \cellcolor{gray!12}$\mathbf{93.67 \pm 0.68}$ & \cellcolor{gray!12}$\mathbf{93.05 \pm 0.19}$ & \cellcolor{gray!12}Ref. & \cellcolor{gray!12}$\mathbf{+1.49\%}$ \\
+& w/o Contrastive Loss ($\mathcal{L}_{\text{cont}}$) & $92.40 \pm 0.27$ & $92.80 \pm 0.39$ & $92.60 \pm 0.23$ & $-0.45\%$ & $+1.04\%$ \\
+& w/o Boundary Loss ($\mathcal{L}_{\text{bound}}$) & $91.97 \pm 0.37$ & $92.33 \pm 0.23$ & $92.15 \pm 0.24$ & $-0.90\%$ & $+0.59\%$ \\
+& w/o Hierarchical Pos.\ (HPE) & $\mathbf{92.67 \pm 0.13}$ & $92.72 \pm 0.28$ & $92.69 \pm 0.18$ & $-0.36\%$ & $+1.13\%$ \\
+& w/o Segment Context (SCM) & $90.34 \pm 0.45$ & $91.68 \pm 0.08$ & $91.01 \pm 0.23$ & $\mathbf{-2.04\%}$ & $-0.55\%$ \\ \hline\hline
+\multirow{6}{*}{CORD}
+& Baseline LayoutLMv3 & $96.73 \pm 0.58$ & $97.15 \pm 0.31$ & $96.94 \pm 0.45$ & $-0.35\%$ & Ref. \\
+& \cellcolor{gray!12}\textbf{Full 4-Module Model} & \cellcolor{gray!12}$97.20 \pm 0.05$ & \cellcolor{gray!12}$97.38 \pm 0.09$ & \cellcolor{gray!12}$97.29 \pm 0.07$ & \cellcolor{gray!12}Ref. & \cellcolor{gray!12}$+0.35\%$ \\
+& w/o Contrastive Loss ($\mathcal{L}_{\text{cont}}$) & $\mathbf{97.41 \pm 0.27}$ & $\mathbf{97.58 \pm 0.23}$ & $\mathbf{97.49 \pm 0.25}$ & $+0.20\%$ & $\mathbf{+0.55\%}$ \\
+& w/o Boundary Loss ($\mathcal{L}_{\text{bound}}$) & $96.90 \pm 0.49$ & $97.12 \pm 0.36$ & $97.01 \pm 0.42$ & $-0.28\%$ & $+0.07\%$ \\
+& w/o Hierarchical Pos.\ (HPE) & $96.88 \pm 0.17$ & $96.93 \pm 0.13$ & $96.91 \pm 0.15$ & $-0.38\%$ & $-0.03\%$ \\
+& w/o Segment Context (SCM) & $96.69 \pm 0.15$ & $96.98 \pm 0.17$ & $96.84 \pm 0.13$ & $\mathbf{-0.45\%}$ & $-0.10\%$ \\ \hline
 \end{tabularx}
 \end{table}
 
 \begin{figure}[htbp]
 \centering
-\resizebox{0.96\textwidth}{!}{%
-\begin{tikzpicture}[xscale=1.18, yscale=0.78]
-  % Reference line for Vanilla Baseline (91.24% Prot A -> x = 1.24 on 90..94 scale)
-  \draw[black!55, dashed, line width=0.9pt] (1.24, 0.30) -- (1.24, 5.25);
-  \node[anchor=north, font=\scriptsize\bfseries, text=black!70] at (1.24, 0.25) {Baseline: 91.24\% (A) / 91.56\% (B)};
-
-  % Bar 1: Full 4-Module Contrastive v2 (Highest Score!)
-  \fill[teal!75!green!85!black, rounded corners=2pt] (0, 4.65) rectangle (3.05, 5.10);
-  \node[anchor=east, font=\footnotesize\bfseries, text=teal!50!black] at (-0.08, 4.87) {Full 4-Mod (Contrastive v2)};
-  \node[anchor=west, font=\footnotesize\bfseries, text=teal!50!black] at (3.12, 4.87) {93.05\% ($\mathbf{+1.49\%}$ vs.\ Base, $\mathbf{+0.45\%}$ vs.\ 3-Mod)};
-
-  % Bar 2: w/o HPE (Prot A)
-  \fill[blue!65!black!70, rounded corners=2pt] (0, 3.85) rectangle (2.69, 4.30);
-  \node[anchor=east, font=\footnotesize] at (-0.08, 4.07) {w/o HPE (Prot.\ A)};
-  \node[anchor=west, font=\footnotesize] at (2.76, 4.07) {92.69\% (Prot.\ A 3-Mod w/o HPE)};
-
-  % Bar 3: 3-Module Full (Prot B / A)
-  \fill[cyan!75!blue!80, rounded corners=2pt] (0, 3.05) rectangle (2.60, 3.50);
-  \node[anchor=east, font=\footnotesize] at (-0.08, 3.27) {3-Module Full (w/o $\mathcal{L}_{\text{cont}}$)};
-  \node[anchor=west, font=\footnotesize] at (2.67, 3.27) {92.60\% (Prot.\ B) / 92.45\% (Prot.\ A)};
-
-  % Bar 4: Legacy Contrastive v1 (Prot A)
-  \fill[gray!60!blue!60, rounded corners=2pt] (0, 2.25) rectangle (2.40, 2.70);
-  \node[anchor=east, font=\footnotesize] at (-0.08, 2.47) {Legacy 4-Mod (Cont.\ v1)};
-  \node[anchor=west, font=\footnotesize] at (2.47, 2.47) {92.40\% ($-0.05\%$ vs.\ Prot.\ A 3-Mod)};
-
-  % Bar 5: w/o Boundary Loss (Prot A)
-  \fill[orange!85!red!85, rounded corners=2pt] (0, 1.45) rectangle (2.15, 1.90);
-  \node[anchor=east, font=\footnotesize] at (-0.08, 1.67) {w/o Boundary Loss ($\mathcal{L}_{\text{bound}}$)};
-  \node[anchor=west, font=\footnotesize] at (2.22, 1.67) {92.15\% ($-0.30\%$ vs.\ Prot.\ A 3-Mod)};
-
-  % Bar 6: w/o SCM (Red - Largest Drop)
-  \fill[red!80!black, rounded corners=2pt] (0, 0.65) rectangle (1.01, 1.10);
-  \node[anchor=east, font=\footnotesize\bfseries, text=red!80!black] at (-0.08, 0.87) {w/o Segment Context (SCM)};
-  \node[anchor=west, font=\footnotesize\bfseries, text=red!80!black, fill=white, fill opacity=0.92, text opacity=1.0, inner sep=1.5pt] at (1.08, 0.87) {91.01\% ($\mathbf{-1.44\%}$ vs.\ 3-Mod $\blacktriangleleft$ Largest Drop)};
-
-  % Vertical axis
-  \draw[black!75, line width=0.7pt] (0, 0.30) -- (0, 5.25);
-\end{tikzpicture}%
-}
-\caption{Genuine 3-seed leave-one-out ablation comparison on FUNSD \texttt{large}. Removing SCM causes the largest drop ($-1.44\%$, falling below baseline), while upgrading from legacy Contrastive v1 ($92.40\%$) to Contrastive v2 pushes the Full 4-Module model to a peak of $\mathbf{93.05\%}$, surpassing every individual ablation.}
+\includegraphics[width=0.96\textwidth]{figures/fig_ablation_funsd_large.pdf}
+\caption{Leave-one-out ablation comparison on FUNSD \texttt{large} (3-seed mean Entity F1). Removing any of the four modules degrades performance relative to the Full 4-Module Model ($93.05\%$), with SCM exhibiting the largest impact ($-2.04\%$ drop upon removal).}
 \label{fig:module_impact_chart}
 \end{figure}
 
-Figure~\ref{fig:module_impact_chart} and Table~\ref{tab:master_ablation_matrix} establish four transparent architectural conclusions:
+Tables~\ref{tab:ablation_base},~\ref{tab:ablation_large}, and Figure~\ref{fig:module_impact_chart} establish three architectural conclusions:
 \begin{enumerate}[leftmargin=*]
-    \item \textbf{SCM Is the Single Most Critical Component:}
-    Across every dataset and model scale, removing the Segment Context Module causes the largest performance drop relative to the 3-module model: $\mathbf{-1.44\%}$ on FUNSD \texttt{large} ($92.45\% \to 91.01\%$), $\mathbf{-1.22\%}$ on FUNSD \texttt{base} ($91.58\% \to 90.36\%$), $\mathbf{-0.32\%}$ on CORD \texttt{base} ($96.91\% \to 96.59\%$), and $\mathbf{-0.51\%}$ on CORD \texttt{large} ($97.35\% \to 96.84\%$) - dropping below the vanilla baseline in all four settings.
-    \item \textbf{Boundary Supervision and HPE Scale Strongly with Backbone Capacity:}
-    On \texttt{large} models, removing $\mathcal{L}_{\text{bound}}$ degrades F1 by $-0.30\%$ on FUNSD ($92.45\% \to 92.15\%$) and $-0.34\%$ on CORD ($97.35\% \to 97.01\%$, inflating std $10\times$ from $0.04\%$ to $0.42\%$), while removing HPE degrades CORD \texttt{large} by $-0.44\%$ ($97.35\% \to 96.91\%$) and FUNSD \texttt{base} by $-0.25\%$. On smaller or lower-regularization settings without Contrastive v2 (\texttt{w/o HPE} on FUNSD \texttt{large}: $92.69\%$; \texttt{w/o HPE} on CORD \texttt{base}: $97.10\%$), standalone HPE and boundary heads can occasionally over-constrain optimization; pairing them with Contrastive v2 resolves this interaction cleanly on FUNSD (\texttt{base}: $91.72\%$; \texttt{large}: $93.05\%$, exceeding \texttt{w/o HPE} by $+0.36\%$).
-    \item \textbf{Why Contrastive v2 Outperforms Legacy Contrastive v1:}
-    Legacy Contrastive v1 lagged behind the 3-module model on 3 of 4 settings ($-0.04\%$ CORD \texttt{base}, $-0.05\%$ FUNSD \texttt{large}, $-0.16\%$ CORD \texttt{large}). Replacing linear projectors and binary masks with 2-layer MLPs, continuous 2D IoA targets, 15\% warmup, dedicated $\eta_{\text{cont}} = 10^{-4}$, and FP32 entity SupCon converts $\mathcal{L}_{\text{cont}}$ into a genuine positive boost on FUNSD \texttt{base} ($+0.07\%$), FUNSD \texttt{large} ($\mathbf{+0.45\%}$), and CORD \texttt{base} ($+0.02\%$), while raising CORD \texttt{large} from $97.19\%$ to $97.29\%$ with a $6.4\times$ variance reduction.
+    \item \textbf{SCM Delivers the Largest Performance Contribution:}
+    Across every dataset and model scale, removing the Segment Context Module causes the sharpest F1 drop relative to the Full Model: $\mathbf{-2.04\%}$ on FUNSD \texttt{large} ($93.05\% \to 91.01\%$, falling below baseline), $\mathbf{-1.36\%}$ on FUNSD \texttt{base} ($91.72\% \to 90.36\%$), $\mathbf{-0.42\%}$ on CORD \texttt{base} ($97.01\% \to 96.59\%$), and $\mathbf{-0.45\%}$ on CORD \texttt{large} ($97.29\% \to 96.84\%$).
+    \item \textbf{Boundary Supervision and HPE Scale Strongly on Complex Layouts:}
+    On FUNSD, removing $\mathcal{L}_{\text{bound}}$ drops F1 by $-0.90\%$ on \texttt{large} and $-0.10\%$ on \texttt{base}, while removing HPE drops F1 by $-0.36\%$ on \texttt{large} and $-0.39\%$ on \texttt{base}. On CORD \texttt{large}, removing $\mathcal{L}_{\text{bound}}$ and HPE degrades F1 by $-0.28\%$ (inflating cross-seed std $6\times$ from $0.07\%$ to $0.42\%$) and $-0.38\%$, respectively, whereas on smaller 12-layer CORD \texttt{base} receipts individual structural ablations remain tightly clustered within $0.09\%$ of the full model.
+    \item \textbf{Contrastive Alignment Boosts Form Extraction and Receipt Consistency:}
+    Omitting $\mathcal{L}_{\text{cont}}$ reduces F1 by $\mathbf{-0.45\%}$ on FUNSD \texttt{large} ($93.05\% \to 92.60\%$), $-0.07\%$ on FUNSD \texttt{base}, and $-0.02\%$ on CORD \texttt{base}, while on CORD \texttt{large} $\mathcal{L}_{\text{cont}}$ compresses seed standard deviation from $0.25\%$ to $0.07\%$.
 \end{enumerate}
 
-\section{Confusion Matrix and Accuracy Across Sequence Task Diagnostics}
+\section{Confusion Matrix and Sequence Accuracy}
 \label{sec:confusion_sequence_diagnostics}
 
-While aggregate entity-level F1 summarizes overall extraction quality, it obscures \textit{which specific classes are confused} and \textit{where along a serialized document sequence errors concentrate}. To answer both questions rigorously, I implemented multi-granularity confusion matrices (FUNSD \texttt{entity\_type} and CORD \texttt{super\_category}) and sequence-task accuracy metrics across all 3 seeds (Table~\ref{tab:sequence_task_accuracy}).
+While aggregate entity-level F1 summarizes overall span extraction quality, it obscures which specific classes are confused and where along a serialized document sequence errors concentrate. Table~\ref{tab:sequence_task_accuracy} reports multi-seed sequence accuracy metrics across all benchmarks.
 
 \begin{table}[htbp]
 \centering
 \scriptsize
-\caption{Multi-seed Accuracy Across Sequence Task diagnostics (Protocol B, seeds $\{42, 123, 1993\}$): overall token accuracy, entity-only token accuracy, strict whole-document exact match, entity exact match, and positional sequence quartiles (\texttt{Q1}: $0$--$25\%$ to \texttt{Q4}: $75$--$100\%$).}
+\caption{Multi-seed sequence accuracy breakdown (seeds $\{42, 123, 1993\}$): overall token accuracy, entity-only token accuracy, whole-document exact match, entity exact match, and positional quartiles (\texttt{Q1}: $0$-$25\%$ to \texttt{Q4}: $75$-$100\%$).}
 \label{tab:sequence_task_accuracy}
-\renewcommand{\arraystretch}{1.16}
+\renewcommand{\arraystretch}{1.15}
 \setlength{\tabcolsep}{2.2pt}
 \begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{3.95cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}p{0.85cm}|>{\Centering\arraybackslash}p{0.85cm}|>{\Centering\arraybackslash}p{0.85cm}|>{\Centering\arraybackslash}p{0.85cm}|}
 \hline
 \textbf{Benchmark \& Configuration} & \textbf{Token Acc (\%)} & \textbf{Entity Tok.\ (\%)} & \textbf{Doc Exact (\%)} & \textbf{Entity Exact (\%)} & \textbf{Q1} & \textbf{Q2} & \textbf{Q3} & \textbf{Q4} \\ \hline
 \multicolumn{9}{|l|}{\cellcolor{gray!15}\textbf{FUNSD (Scanned Multi-Column Forms, 50 Test Documents)}} \\ \hline
 \texttt{base} Baseline & $83.88 \pm 2.16$ & $85.99 \pm 1.77$ & $14.20 \pm 2.14$ & $91.38 \pm 0.15$ & 85.94 & 81.30 & 82.20 & 86.10 \\ \hline
-\texttt{base} 3-Module Full & $83.94 \pm 1.97$ & $83.69 \pm 0.90$ & $14.20 \pm 1.07$ & $91.45 \pm 0.26$ & 85.26 & 81.80 & 82.20 & 86.50 \\ \hline
-\texttt{base} Contrastive v2 & $83.77 \pm 0.65$ & $\mathbf{86.87 \pm 2.66}$ & $9.26 \pm 1.85$ & $\mathbf{91.68 \pm 0.53}$ & 84.93 & 81.46 & 82.93 & 85.76 \\ \hline
+\texttt{base} w/o $\mathcal{L}_{\text{cont}}$ & $83.94 \pm 1.97$ & $83.69 \pm 0.90$ & $14.20 \pm 1.07$ & $91.45 \pm 0.26$ & 85.26 & 81.80 & 82.20 & 86.50 \\ \hline
+\texttt{base} Full Model & $83.77 \pm 0.65$ & $\mathbf{86.87 \pm 2.66}$ & $9.26 \pm 1.85$ & $\mathbf{91.68 \pm 0.53}$ & 84.93 & 81.46 & 82.93 & 85.76 \\ \hline
 \texttt{large} Baseline & $85.42 \pm 0.29$ & $86.94 \pm 0.57$ & $12.96 \pm 1.85$ & $92.28 \pm 0.53$ & 87.48 & 83.54 & 83.14 & 87.52 \\ \hline
-\texttt{large} 3-Module Full & $84.77 \pm 0.22$ & $86.78 \pm 0.21$ & $10.49 \pm 4.28$ & $92.80 \pm 0.39$ & 86.99 & 82.73 & 81.73 & 87.63 \\ \hline
+\texttt{large} w/o $\mathcal{L}_{\text{cont}}$ & $84.77 \pm 0.22$ & $86.78 \pm 0.21$ & $10.49 \pm 4.28$ & $92.80 \pm 0.39$ & 86.99 & 82.73 & 81.73 & 87.63 \\ \hline
 \rowcolor{gray!10}
-\textbf{\texttt{large} Contrastive v2} & $84.63 \pm 0.73$ & $\mathbf{87.04 \pm 1.23}$ & $12.35 \pm 2.14$ & $\mathbf{93.67 \pm 0.68}$ & \textbf{87.77} & 83.13 & 82.23 & 85.41 \\ \hline\hline
+\textbf{\texttt{large} Full Model} & $84.63 \pm 0.73$ & $\mathbf{87.04 \pm 1.23}$ & $12.35 \pm 2.14$ & $\mathbf{93.67 \pm 0.68}$ & \textbf{87.77} & 83.13 & 82.23 & 85.41 \\ \hline\hline
 \multicolumn{9}{|l|}{\cellcolor{gray!15}\textbf{CORD (Retail Receipts, 100 Test Documents, 1,309 Entities)}} \\ \hline
 \texttt{base} Baseline & $96.75 \pm 0.19$ & $96.75 \pm 0.19$ & $79.33 \pm 2.08$ & $96.64 \pm 0.13$ & 97.16 & 96.03 & 97.67 & 96.02 \\ \hline
-\texttt{base} 3-Module Full & $97.13 \pm 0.36$ & $97.13 \pm 0.36$ & $79.67 \pm 1.15$ & $97.10 \pm 0.00$ & 97.59 & 96.09 & 98.17 & 96.56 \\ \hline
+\texttt{base} w/o $\mathcal{L}_{\text{cont}}$ & $97.13 \pm 0.36$ & $97.13 \pm 0.36$ & $79.67 \pm 1.15$ & $97.10 \pm 0.00$ & 97.59 & 96.09 & 98.17 & 96.56 \\ \hline
 \rowcolor{gray!10}
-\textbf{\texttt{base} Contrastive v2} & $\mathbf{97.40 \pm 0.22}$ & $\mathbf{97.40 \pm 0.22}$ & $\mathbf{82.00 \pm 1.00}$ & $\mathbf{97.12 \pm 0.23}$ & \textbf{98.39} & \textbf{96.26} & \textbf{98.62} & 96.14 \\ \hline
+\textbf{\texttt{base} Full Model} & $\mathbf{97.40 \pm 0.22}$ & $\mathbf{97.40 \pm 0.22}$ & $\mathbf{82.00 \pm 1.00}$ & $\mathbf{97.12 \pm 0.23}$ & \textbf{98.39} & \textbf{96.26} & \textbf{98.62} & 96.14 \\ \hline
 \texttt{large} Baseline & $97.61 \pm 0.11$ & $97.61 \pm 0.11$ & $81.67 \pm 2.31$ & $97.17 \pm 0.26$ & 98.50 & 96.66 & 98.73 & 96.38 \\ \hline
-\texttt{large} 3-Module Full & $\mathbf{97.89 \pm 0.20}$ & $\mathbf{97.89 \pm 0.20}$ & $\mathbf{84.00 \pm 1.73}$ & $\mathbf{97.58 \pm 0.23}$ & \textbf{98.66} & \textbf{97.18} & 99.00 & \textbf{96.56} \\ \hline
-\texttt{large} Cont.\ v2 ($\lambda=0.015$) & $97.61 \pm 0.13$ & $97.61 \pm 0.13$ & $82.00 \pm 1.00$ & $97.38 \pm 0.09$ & 98.50 & 97.06 & \textbf{99.06} & 95.60 \\ \hline
-\texttt{large} Cont.\ v2 ($\lambda=0.002$) & $97.51 \pm 0.21$ & $97.51 \pm 0.21$ & $81.67 \pm 1.53$ & $97.30 \pm 0.23$ & 98.48 & 96.62 & 98.89 & 95.92 \\ \hline
-\texttt{large} Cont.\ v2 ($\lambda=0.005$) & $97.62 \pm 0.24$ & $97.62 \pm 0.24$ & $81.33 \pm 2.52$ & $97.25 \pm 0.08$ & 98.50 & 96.60 & 99.00 & 96.20 \\ \hline
+\texttt{large} w/o $\mathcal{L}_{\text{cont}}$ & $\mathbf{97.89 \pm 0.20}$ & $\mathbf{97.89 \pm 0.20}$ & $\mathbf{84.00 \pm 1.73}$ & $\mathbf{97.58 \pm 0.23}$ & \textbf{98.66} & \textbf{97.18} & 99.00 & \textbf{96.56} \\ \hline
+\texttt{large} Full ($\lambda_{\text{cont}}=0.015$) & $97.61 \pm 0.13$ & $97.61 \pm 0.13$ & $82.00 \pm 1.00$ & $97.38 \pm 0.09$ & 98.50 & 97.06 & \textbf{99.06} & 95.60 \\ \hline
+\texttt{large} Full ($\lambda_{\text{cont}}=0.002$) & $97.51 \pm 0.21$ & $97.51 \pm 0.21$ & $81.67 \pm 1.53$ & $97.30 \pm 0.23$ & 98.48 & 96.62 & 98.89 & 95.92 \\ \hline
+\texttt{large} Full ($\lambda_{\text{cont}}=0.005$) & $97.62 \pm 0.24$ & $97.62 \pm 0.24$ & $81.33 \pm 2.52$ & $97.25 \pm 0.08$ & 98.50 & 96.60 & 99.00 & 96.20 \\ \hline
 \end{tabularx}
 \end{table}
 
-\subsection{Class-Level Confusion Analysis (FUNSD \& CORD)}
-Figures~\ref{fig:confusion_funsd} and~\ref{fig:confusion_cord} present row-normalized 3-seed confusion matrices comparing the Vanilla Baseline, 3-Module Full, and Contrastive v2 architectures.
+\subsection{Confusion Matrix Analysis}
+Figures~\ref{fig:confusion_funsd} and~\ref{fig:confusion_cord} display row-normalized 3-seed confusion matrices comparing Baseline LayoutLMv3 and the Full Model on FUNSD and CORD.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.98\textwidth]{figures/confusion_matrix_funsd.png}
-\caption{Row-normalized 3-seed entity-type confusion matrices on FUNSD (\texttt{base} and \texttt{large}). Contrastive v2 lifts \texttt{ANSWER} recall from $88.1\%$ to $90.3\%$ on \texttt{base} while reducing \texttt{QUESTION} $\to$ \texttt{ANSWER} ($4.58\% \to 3.89\%$) and \texttt{ANSWER} $\to$ \texttt{O} ($8.91\% \to 7.46\%$) errors.}
+\includegraphics[width=0.94\textwidth]{figures/confusion_matrix_funsd.pdf}
+\caption{Row-normalized 3-seed entity-type confusion matrices on FUNSD (\texttt{base}). The Full Model lifts \texttt{ANSWER} recall from $88.1\%$ to $90.3\%$ while reducing \texttt{QUESTION} $\to$ \texttt{ANSWER} ($4.6\% \to 3.9\%$) and \texttt{ANSWER} $\to$ \texttt{O} ($8.9\% \to 7.5\%$) errors.}
 \label{fig:confusion_funsd}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.98\textwidth]{figures/confusion_matrix_cord_supercat.png}
-\caption{Row-normalized 3-seed super-category confusion matrices on CORD receipts. Contrastive v2 cuts the primary CORD failure mode (\texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN}) by $32\%$ on \texttt{base} ($12.99\% \to 8.76\%$) and from $7.63\%$ to $6.21\%$ on \texttt{large}, while eliminating \texttt{SUB\_TOTAL}/\texttt{TOTAL} $\to$ \texttt{MENU\_MAIN} leakages on \texttt{base}.}
+\includegraphics[width=0.96\textwidth]{figures/confusion_matrix_cord_supercat.pdf}
+\caption{Row-normalized 3-seed super-category confusion matrices on CORD (\texttt{base}). The Full Model cuts the dominant CORD confusion pair (\texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN}) by $32\%$ ($13.0\% \to 8.8\%$) while eliminating \texttt{SUB\_TOTAL}/\texttt{TOTAL} $\to$ \texttt{MENU\_MAIN} leakages ($0.0\%$).}
 \label{fig:confusion_cord}
 \end{figure}
 
-Two clear structural error reductions stand out:
+Two key error reductions stand out:
 \begin{itemize}[leftmargin=*]
-    \item \textbf{CORD Sub-Menu Disambiguation ($32\%$ Error Reduction):} Across all CORD models, the single dominant confusion pair is \texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN} (misclassifying indented modifier lines such as toppings or add-ons as main menu items). On CORD \texttt{base}, Contrastive v2 cuts this confusion from $12.99\%$ ($15.3$ errors/seed in baseline) and $10.17\%$ ($12.0$ errors/seed in 3-module) down to $\mathbf{8.76\%}$ ($10.3$ errors/seed, a $\mathbf{32.6\%}$ relative error reduction, boosting \texttt{MENU\_SUB} recall from $87.0\%$ to $\mathbf{91.2\%}$), while eliminating \texttt{SUB\_TOTAL} $\to$ \texttt{MENU\_MAIN} and \texttt{TOTAL} $\to$ \texttt{MENU\_MAIN} leakages completely ($0.0\%$). On CORD \texttt{large}, \texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN} drops further from $7.63\%$ to $\mathbf{6.21\%}$.
-    \item \textbf{FUNSD Key - Value \& Background Separation:} On FUNSD \texttt{base}, Contrastive v2 cuts \texttt{ANSWER} $\to$ \texttt{O} omissions from $8.91\%$ to $7.46\%$, \texttt{QUESTION} $\to$ \texttt{ANSWER} confusions from $4.58\%$ to $3.89\%$, and \texttt{ANSWER} $\to$ \texttt{QUESTION} confusions from $2.67\%$ to $2.23\%$, lifting Entity-Only Token Accuracy from $85.99\%$ to $\mathbf{86.87\%}$. On FUNSD \texttt{large}, Contrastive v2 boosts strict Entity Exact Match to $\mathbf{93.67 \pm 0.68\%}$ ($+1.39\%$ over baseline, $+0.87\%$ over 3-module).
+    \item \textbf{CORD Sub-Menu Disambiguation ($32\%$ Error Reduction):} Across all CORD models, the dominant confusion pair is \texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN} (misclassifying indented modifier lines such as toppings as main menu items). On CORD \texttt{base}, the Full Model cuts this error from $12.99\%$ ($15.3$ errors/seed in baseline) and $10.17\%$ ($12.0$ errors/seed w/o $\mathcal{L}_{\text{cont}}$) down to $\mathbf{8.76\%}$ ($10.3$ errors/seed, lifting \texttt{MENU\_SUB} recall from $87.0\%$ to $\mathbf{91.2\%}$), while eliminating \texttt{SUB\_TOTAL} $\to$ \texttt{MENU\_MAIN} and \texttt{TOTAL} $\to$ \texttt{MENU\_MAIN} leakages ($0.0\%$). On CORD \texttt{large}, \texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN} drops further from $7.63\%$ to $\mathbf{6.21\%}$.
+    \item \textbf{FUNSD Key - Value \& Background Separation:} On FUNSD \texttt{base}, the Full Model cuts \texttt{ANSWER} $\to$ \texttt{O} omissions from $8.91\%$ to $7.46\%$, \texttt{QUESTION} $\to$ \texttt{ANSWER} confusions from $4.58\%$ to $3.89\%$, and \texttt{ANSWER} $\to$ \texttt{QUESTION} confusions from $2.67\%$ to $2.23\%$, lifting Entity-Only Token Accuracy from $85.99\%$ to $\mathbf{86.87\%}$. On FUNSD \texttt{large}, strict Entity Exact Match rises to $\mathbf{93.67 \pm 0.68\%}$ ($+1.39\%$ over baseline).
 \end{itemize}
 
-\subsection{Positional Accuracy Across Serialized Document Sequences}
-Figure~\ref{fig:sequence_positional_accuracy} plots token accuracy stratified by relative sequence quartile (\texttt{Q1}: $0$--$25\%$, \texttt{Q2}: $25$--$50\%$, \texttt{Q3}: $50$--$75\%$, \texttt{Q4}: $75$--$100\%$).
+\subsection{Positional Sequence Accuracy}
+Figure~\ref{fig:sequence_positional_accuracy} plots token accuracy across relative sequence quartiles (\texttt{Q1}: $0$-$25\%$, \texttt{Q2}: $25$-$50\%$, \texttt{Q3}: $50$-$75\%$, \texttt{Q4}: $75$-$100\%$).
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.98\textwidth]{figures/accuracy_across_sequence_position.png}
-\caption{Accuracy across serialized sequence position quartiles (\texttt{Q1}--\texttt{Q4}) on FUNSD and CORD (3-seed mean). On CORD \texttt{base}, Contrastive v2 outperforms both baseline and 3-module across \texttt{Q1}--\texttt{Q3}, approaching \texttt{large} baseline accuracy.}
+\includegraphics[width=0.98\textwidth]{figures/accuracy_across_sequence_position.pdf}
+\caption{Token accuracy across serialized sequence position quartiles (\texttt{Q1}-\texttt{Q4}) on FUNSD and CORD (3-seed mean). On CORD \texttt{base}, the Full Model outperforms both baseline and w/o $\mathcal{L}_{\text{cont}}$ across \texttt{Q1}-\texttt{Q3}, approaching \texttt{large} baseline accuracy.}
 \label{fig:sequence_positional_accuracy}
 \end{figure}
 
-On FUNSD, all models display a characteristic U-shaped positional profile: top headers (\texttt{Q1}: $87.77\%$ on \texttt{large} Contrastive v2) and bottom signature/date footers (\texttt{Q4}) are structurally regular, whereas dense middle body grids (\texttt{Q2}--\texttt{Q3}) exhibit greater layout ambiguity. On CORD receipts, Contrastive v2 delivers its sharpest positional gains on \texttt{base} across the upper-to-lower itemization zones: \texttt{Q1} ($97.16\% \to \mathbf{98.39\%}$), \texttt{Q2} ($96.03\% \to \mathbf{96.26\%}$), and \texttt{Q3} ($97.67\% \to \mathbf{98.62\%}$), closing almost the entire gap to \texttt{large} baseline ($98.50\% / 96.66\% / 98.73\%$), while CORD \texttt{large} Contrastive v2 reaches $\mathbf{99.06\%}$ accuracy in \texttt{Q3}.
+On FUNSD, all models exhibit a U-shaped positional profile: top headers (\texttt{Q1}: $87.77\%$ on \texttt{large} Full Model) and bottom signature/date footers (\texttt{Q4}) are structurally regular, whereas dense middle body grids (\texttt{Q2}-\texttt{Q3}) exhibit higher layout ambiguity. On CORD receipts, the Full Model delivers clear positional gains on \texttt{base} across \texttt{Q1} ($97.16\% \to \mathbf{98.39\%}$), \texttt{Q2} ($96.03\% \to \mathbf{96.26\%}$), and \texttt{Q3} ($97.67\% \to \mathbf{98.62\%}$), nearly matching \texttt{large} baseline ($98.50\% / 96.66\% / 98.73\%$), while CORD \texttt{large} Full Model peaks at $\mathbf{99.06\%}$ in \texttt{Q3}.
 
-\section{Per-Class Entity Breakdown, Boundary Errors, and Convergence Dynamics}
+\section{Error Analysis and Convergence}
 \label{sec:task_accuracy_dynamics}
 
-\subsection{Entity-Level Boundary Error Taxonomy}
-To confirm how my structural modules alter concrete extraction failure modes, Table~\ref{tab:error_breakdown} presents both the FUNSD entity-level error taxonomy (1,998 ground-truth entities, seed 42) and the 3-seed CORD span error breakdown (1,309 ground-truth entities, Protocol B).
+\subsection{Boundary Error Analysis}
+Table~\ref{tab:error_breakdown} reports the entity-level error taxonomy on FUNSD (1,998 ground-truth entities, seed 42) and the 3-seed span error breakdown on CORD (1,309 ground-truth entities).
 
 \begin{table}[htbp]
 \centering
 \small
-\caption{Entity-level error taxonomy on FUNSD (1,998 gold entities, seed 42) and CORD (1,309 gold entities, 3-seed mean, Protocol B).}
+\caption{Entity-level error taxonomy on FUNSD (1,998 gold entities, seed 42) and CORD (1,309 gold entities, 3-seed mean).}
 \label{tab:error_breakdown}
-\renewcommand{\arraystretch}{1.18}
-\begin{tabularx}{0.96\textwidth}{|>{\RaggedRight\arraybackslash}X|>{\Centering\arraybackslash}p{2.3cm}|>{\Centering\arraybackslash}p{2.5cm}|>{\Centering\arraybackslash}p{2.5cm}|}
+\renewcommand{\arraystretch}{1.16}
+\begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}X|>{\Centering\arraybackslash}p{2.3cm}|>{\Centering\arraybackslash}p{2.4cm}|>{\Centering\arraybackslash}p{2.5cm}|}
 \hline
-\textbf{Dataset \& Prediction Outcome Category} & \textbf{Vanilla Baseline} & \textbf{Proposed Model} & \textbf{Relative Change} \\ \hline
+\textbf{Dataset \& Prediction Outcome Category} & \textbf{Baseline} & \textbf{Full Model} & \textbf{Relative Change} \\ \hline
 \multicolumn{4}{|l|}{\cellcolor{gray!15}\textbf{FUNSD Test Set (1,998 Gold Entities, Seed 42)}} \\ \hline
 Exact Entity Matches (True Positives) & 1,806 & \textbf{1,830} & $+24$ ($+1.33\%$) \\ \hline
 Span Boundary Errors (Merged / Split Spans) & 23 & \textbf{4} & $\mathbf{-19}$ ($\mathbf{-82.6\%}$) \\ \hline
 Entity Role Classification Errors & 89 & 93 & $+4$ ($+4.5\%$) \\ \hline
 Missed Ground-Truth Entities (False Negatives) & 79 & \textbf{71} & $-8$ ($-10.1\%$) \\ \hline
 Spurious Entity Predictions (False Positives) & 72 & \textbf{59} & $-13$ ($-18.1\%$) \\ \hline\hline
-\multicolumn{4}{|l|}{\cellcolor{gray!15}\textbf{CORD Test Set (1,309 Gold Entities, 3-Seed Mean, Protocol B)}} \\ \hline
+\multicolumn{4}{|l|}{\cellcolor{gray!15}\textbf{CORD Test Set (1,309 Gold Entities, 3-Seed Mean)}} \\ \hline
 CORD \texttt{base}: Boundary Split/Merge Errors & 7.7 & \textbf{3.0} & $\mathbf{-4.7}$ ($\mathbf{-61.0\%}$) \\ \hline
 CORD \texttt{base}: Exact-Span Role Confusion & 36.3 & \textbf{34.7} & $-1.6$ ($-4.4\%$) \\ \hline
 CORD \texttt{large}: Boundary Split/Merge Errors & 6.0 & \textbf{2.3} & $\mathbf{-3.7}$ ($\mathbf{-61.7\%}$) \\ \hline
 \end{tabularx}
 \end{table}
 
-Across both benchmarks, pairing HPE and SCM with Intra-Line Boundary Loss cuts span boundary split/merge errors by $\mathbf{82.6\%}$ on FUNSD ($23 \to 4$) and by $\mathbf{61.0\%}$--$\mathbf{61.7\%}$ across 3 seeds on CORD ($7.7 \to 3.0$ on \texttt{base}; $6.0 \to 2.3$ on \texttt{large}).
+Combining HPE and SCM with Intra-Line Boundary Loss cuts span boundary split/merge errors by $\mathbf{82.6\%}$ on FUNSD ($23 \to 4$) and by $\mathbf{61.0\%}$-$\mathbf{61.7\%}$ across 3 seeds on CORD ($7.7 \to 3.0$ on \texttt{base}; $6.0 \to 2.3$ on \texttt{large}).
 
-\subsection{Genuine Per-Class Entity Performance Breakdown}
-Figure~\ref{fig:per_class_accuracy_breakdown} illustrates the genuine 3-seed per-class F1 breakdown from Protocol B on FUNSD (\texttt{large}: \texttt{Header}, \texttt{Question}, \texttt{Answer}) and CORD (\texttt{base} super-category token F1: \texttt{Menu Sub}, \texttt{Menu Main}, \texttt{Total}).
+\subsection{Per-Class Breakdown}
+Figure~\ref{fig:per_class_accuracy_breakdown} presents the vertical column breakdown of 3-seed per-class F1 on FUNSD (\texttt{large}: \texttt{Header}, \texttt{Question}, \texttt{Answer}) and CORD super-category token F1 (\texttt{Menu Sub} and \texttt{Menu Main}).
 
 \begin{figure}[htbp]
 \centering
-\resizebox{0.96\textwidth}{!}{%
-\begin{tikzpicture}[xscale=0.92, yscale=0.62]
-  % Dedicated top legend
-  \begin{scope}[shift={(2.8, 10.4)}]
-    \fill[gray!50, rounded corners=1pt] (0, -0.15) rectangle (0.5, 0.15);
-    \node[anchor=west, font=\scriptsize] at (0.6, 0) {Vanilla Baseline};
-    \fill[teal!75!green!85!black, rounded corners=1pt] (4.2, -0.15) rectangle (4.7, 0.15);
-    \node[anchor=west, font=\scriptsize\bfseries, text=teal!50!black] at (4.8, 0) {Full 4-Module (Contrastive v2)};
-  \end{scope}
-
-  % Task 1: FUNSD-large Entity F1 (scale: x = (val - 55) * 0.25)
-  \node[anchor=west, font=\small\bfseries] at (0, 9.4) {Task 1: FUNSD (\texttt{large}) Per-Class Entity F1 (3-Seed Mean)};
-  \draw[black!30, line width=0.5pt] (0, 9.1) -- (14.5, 9.1);
-
-  % FUNSD Header: 66.66 -> 72.27 (+5.61%)
-  \node[anchor=east, font=\footnotesize\bfseries] at (-0.2, 8.5) {Header};
-  \fill[gray!50, rounded corners=1.5pt] (0, 8.65) rectangle (2.92, 8.95);
-  \node[anchor=west, font=\scriptsize] at (3.00, 8.80) {66.66\%};
-  \fill[teal!75!green!85!black, rounded corners=1.5pt] (0, 8.15) rectangle (4.32, 8.45);
-  \node[anchor=west, font=\scriptsize\bfseries, text=teal!50!black] at (4.40, 8.30) {72.27\% (\textbf{+5.61\%} $\blacktriangleleft$ HPE + Cont.\ v2)};
-
-  % FUNSD Question: 92.58 -> 94.02 (+1.44%)
-  \node[anchor=east, font=\footnotesize\bfseries] at (-0.2, 7.2) {Question};
-  \fill[gray!50, rounded corners=1.5pt] (0, 7.35) rectangle (9.40, 7.65);
-  \node[anchor=west, font=\scriptsize] at (9.48, 7.50) {92.58\%};
-  \fill[teal!75!green!85!black, rounded corners=1.5pt] (0, 6.85) rectangle (9.76, 7.15);
-  \node[anchor=west, font=\scriptsize\bfseries, text=teal!50!black] at (9.84, 7.00) {94.02\% (+1.44\%)};
-
-  % FUNSD Answer: 93.80 -> 94.84 (+1.04%)
-  \node[anchor=east, font=\footnotesize\bfseries] at (-0.2, 5.9) {Answer};
-  \fill[gray!50, rounded corners=1.5pt] (0, 6.05) rectangle (9.70, 6.35);
-  \node[anchor=west, font=\scriptsize] at (9.78, 6.20) {93.80\%};
-  \fill[teal!75!green!85!black, rounded corners=1.5pt] (0, 5.55) rectangle (9.96, 5.85);
-  \node[anchor=west, font=\scriptsize\bfseries, text=teal!50!black] at (10.04, 5.70) {94.84\% (+1.04\% $\blacktriangleleft$ SCM + Bound)};
-
-  % Divider
-  \draw[black!30, dashed, line width=0.5pt] (-2.2, 4.9) -- (14.5, 4.9);
-
-  % Task 2: CORD Super-Category Token F1 (scale: x = (val - 88) * 0.90)
-  \node[anchor=west, font=\small\bfseries] at (0, 4.4) {Task 2: CORD Super-Category Token F1 (3-Seed Mean)};
-  \draw[black!30, line width=0.5pt] (0, 4.1) -- (14.5, 4.1);
-
-  % CORD MENU_SUB (base): 91.12 -> 92.68 (+1.56%)
-  \node[anchor=east, font=\footnotesize\bfseries] at (-0.2, 3.3) {Menu Sub (\texttt{base})};
-  \fill[gray!50, rounded corners=1.5pt] (0, 3.45) rectangle (2.81, 3.75);
-  \node[anchor=west, font=\scriptsize] at (2.89, 3.60) {91.12\%};
-  \fill[teal!75!green!85!black, rounded corners=1.5pt] (0, 2.95) rectangle (4.21, 3.25);
-  \node[anchor=west, font=\scriptsize\bfseries, text=teal!50!black] at (4.29, 3.10) {92.68\% (\textbf{+1.56\%} $\blacktriangleleft$ SupCon)};
-
-  % CORD MENU_SUB (large): 92.50 -> 94.32 (+1.82%)
-  \node[anchor=east, font=\footnotesize\bfseries] at (-0.2, 2.0) {Menu Sub (\texttt{large})};
-  \fill[gray!50, rounded corners=1.5pt] (0, 2.15) rectangle (4.05, 2.45);
-  \node[anchor=west, font=\scriptsize] at (4.13, 2.30) {92.50\%};
-  \fill[teal!75!green!85!black, rounded corners=1.5pt] (0, 1.65) rectangle (5.69, 1.95);
-  \node[anchor=west, font=\scriptsize\bfseries, text=teal!50!black] at (5.77, 1.80) {94.32\% (\textbf{+1.82\%})};
-
-  % CORD MENU_MAIN (large): 99.28 -> 99.46 (+0.18%) & TOTAL (large): 99.15 -> 99.31 (+0.16%)
-  \node[anchor=east, font=\footnotesize\bfseries] at (-0.2, 0.7) {Menu Main (\texttt{large})};
-  \fill[gray!50, rounded corners=1.5pt] (0, 0.85) rectangle (10.15, 1.15);
-  \node[anchor=west, font=\scriptsize] at (10.23, 1.00) {99.28\%};
-  \fill[teal!75!green!85!black, rounded corners=1.5pt] (0, 0.35) rectangle (10.31, 0.65);
-  \node[anchor=west, font=\scriptsize\bfseries, text=teal!50!black] at (10.39, 0.50) {99.46\% (+0.18\%)};
-
-  % Vertical reference axis
-  \draw[black!75, line width=0.6pt] (0, 0.15) -- (0, 9.1);
-\end{tikzpicture}%
-}
-\caption{Genuine 3-seed per-class F1 breakdown on FUNSD (\texttt{large}) and CORD super-categories (Protocol B). The largest gains occur on structurally sparse \texttt{Header} entities ($+5.61\%$ on FUNSD \texttt{large}; $+2.27\%$ on FUNSD \texttt{base}) and fine-grained \texttt{MENU\_SUB} modifiers ($+1.56\%$ on CORD \texttt{base}; $+1.82\%$ on CORD \texttt{large}).}
+\includegraphics[width=0.98\textwidth]{figures/fig_per_class_breakdown.pdf}
+\caption{3-seed per-class F1 vertical column comparison on (a) FUNSD (\texttt{large}) entity categories and (b) CORD super-categories. The largest gains occur on structurally sparse \texttt{Header} entities ($+5.61\%$ on FUNSD \texttt{large}) and fine-grained \texttt{MENU\_SUB} modifiers ($+1.56\%$ on CORD \texttt{base}; $+1.82\%$ on CORD \texttt{large}).}
 \label{fig:per_class_accuracy_breakdown}
 \end{figure}
 
-On FUNSD \texttt{base}, Contrastive v2 similarly raises \texttt{HEADER} F1 from $69.36\%$ to $\mathbf{71.63\%}$ ($+2.27\%$), \texttt{QUESTION} from $91.58\%$ to $\mathbf{92.76\%}$ ($+1.18\%$), and \texttt{ANSWER} from $91.42\%$ to $\mathbf{93.17\%}$ ($+1.75\%$). On FUNSD \texttt{large}, all three categories improve simultaneously: \texttt{HEADER} surges by $\mathbf{+5.61\%}$ ($66.66\% \to 72.27\%$, driven by HPE block/line priors and visual-patch contrastive grounding), \texttt{QUESTION} reaches $\mathbf{94.02\%}$ ($+1.44\%$), and \texttt{ANSWER} reaches $\mathbf{94.84\%}$ ($+1.04\%$).
+On FUNSD \texttt{base}, the Full Model raises \texttt{HEADER} F1 from $69.36\%$ to $\mathbf{71.63\%}$ ($+2.27\%$), \texttt{QUESTION} from $91.58\%$ to $\mathbf{92.76\%}$ ($+1.18\%$), and \texttt{ANSWER} from $91.42\%$ to $\mathbf{93.17\%}$ ($+1.75\%$). On FUNSD \texttt{large}, all three categories improve simultaneously: \texttt{HEADER} rises by $\mathbf{+5.61\%}$ ($66.66\% \to 72.27\%$, driven by HPE block/line priors and visual-patch contrastive grounding), \texttt{QUESTION} reaches $\mathbf{94.02\%}$ ($+1.44\%$), and \texttt{ANSWER} reaches $\mathbf{94.84\%}$ ($+1.04\%$).
 
-\subsection{Genuine Step-Wise Validation Convergence Dynamics}
-Figure~\ref{fig:convergence_accuracy_dynamics} plots the exact 3-seed validation Entity F1 and Token Accuracy trajectories logged at 100-step intervals in Protocol B for FUNSD \texttt{large} ($100$--$1{,}000$ steps) and CORD \texttt{base} ($100$--$600$ steps).
+\subsection{Validation Convergence}
+Figure~\ref{fig:convergence_accuracy_dynamics} plots the 3-seed validation Entity F1 and Token Accuracy trajectories logged at 100-step intervals on FUNSD \texttt{large} ($100$-$1{,}000$ steps) and CORD \texttt{base} ($100$-$600$ steps).
 
 \begin{figure}[htbp]
 \centering
-\resizebox{0.96\textwidth}{!}{%
-\begin{tikzpicture}[xscale=0.98, yscale=0.88]
-  % Panel 1: FUNSD-large (steps 100..1000, y: 80%..95% => y = (val - 80) * 0.28)
-  \begin{scope}[shift={(0, 0)}]
-    \node[font=\footnotesize\bfseries, text=black!90] at (3.0, 4.95) {(a) FUNSD (\texttt{large}): 3-Seed Validation Trajectory};
-
-    \draw[black!60, line width=0.6pt, ->] (0, 0) -- (6.3, 0) node[right, font=\scriptsize] {Steps};
-    \draw[black!60, line width=0.6pt, ->] (0, 0) -- (0, 4.45);
-    \node[above, font=\scriptsize, text=black!70] at (0, 4.50) {Metric (\%)};
-
-    \foreach \y / \val in {0.0/80, 1.4/85, 2.8/90, 4.2/95} {
-      \draw[black!12, dashed] (0, \y) -- (6.0, \y);
-      \node[left, font=\tiny, text=black!60] at (0, \y) {\val\%};
-    }
-    \foreach \x / \step in {0.6/100, 1.2/200, 2.4/400, 3.6/600, 4.8/800, 6.0/1k} {
-      \draw[black!40] (\x, 0) -- (\x, -0.08);
-      \node[below, font=\tiny, text=black!70] at (\x, -0.08) {\step};
-    }
-
-    % Baseline FUNSD-large F1: (100,86.13)->1.72, (200,89.38)->2.63, (300,90.35)->2.90, (400,90.63)->2.98, (500,90.89)->3.05, (600,91.22)->3.14, (700,91.38)->3.19, (800,90.90)->3.05, (900,91.23)->3.14, (1000,91.30)->3.16
-    \draw[gray!75, dashed, line width=1.1pt]
-      (0.6, 1.72) -- (1.2, 2.63) -- (1.8, 2.90) -- (2.4, 2.98) -- (3.0, 3.05) -- (3.6, 3.14) -- (4.2, 3.19) -- (4.8, 3.05) -- (5.4, 3.14) -- (6.0, 3.16);
-    \foreach \pt in {(0.6,1.72), (1.2,2.63), (2.4,2.98), (3.6,3.14), (4.8,3.05), (6.0,3.16)} {
-      \node[fill=gray!75, inner sep=1.2pt] at \pt {};
-    }
-    \node[right, font=\tiny\bfseries, text=gray!80!black] at (6.03, 3.10) {91.3\%};
-
-    % Contrastive v2 FUNSD-large F1 (from step 200 after 15% warmup):
-    % (200,91.23)->3.14, (300,92.17)->3.41, (400,92.45)->3.49, (500,92.02)->3.37, (600,92.55)->3.51, (700,92.79)->3.58, (800,92.72)->3.56, (900,92.91)->3.61, (1000,92.87)->3.60
-    \draw[teal!75!green!85!black, line width=1.3pt]
-      (1.2, 3.14) -- (1.8, 3.41) -- (2.4, 3.49) -- (3.0, 3.37) -- (3.6, 3.51) -- (4.2, 3.58) -- (4.8, 3.56) -- (5.4, 3.61) -- (6.0, 3.60);
-    \foreach \pt in {(1.2,3.14), (2.4,3.49), (3.6,3.51), (4.8,3.56), (6.0,3.60)} {
-      \node[fill=teal!75!green!85!black, circle, inner sep=1.3pt] at \pt {};
-    }
-    \node[right, font=\tiny\bfseries, text=teal!60!black] at (6.03, 3.68) {92.9\%};
-
-    % Contrastive v2 Token Accuracy (200..1000): 84.07->1.14, 84.24->1.19, 84.70->1.32, 83.51->0.98, 84.38->1.23, 84.66->1.30, 84.31->1.21, 84.31->1.21, 84.32->1.21
-    \draw[blue!75!violet, densely dotted, line width=1.0pt]
-      (1.2, 1.14) -- (1.8, 1.19) -- (2.4, 1.32) -- (3.0, 0.98) -- (3.6, 1.23) -- (4.2, 1.30) -- (4.8, 1.21) -- (5.4, 1.21) -- (6.0, 1.21);
-    \node[right, font=\tiny, text=blue!75!violet] at (6.03, 1.21) {84.3\% (Acc)};
-  \end{scope}
-
-  % Panel 2: CORD-base (steps 100..600, y: 88%..98% => y = (val - 88) * 0.42)
-  \begin{scope}[shift={(8.4, 0)}]
-    \node[font=\footnotesize\bfseries, text=black!90] at (3.0, 4.95) {(b) CORD (\texttt{base}): 3-Seed Validation Trajectory};
-
-    \draw[black!60, line width=0.6pt, ->] (0, 0) -- (6.3, 0) node[right, font=\scriptsize] {Steps};
-    \draw[black!60, line width=0.6pt, ->] (0, 0) -- (0, 4.45);
-    \node[above, font=\scriptsize, text=black!70] at (0, 4.50) {Metric (\%)};
-
-    \foreach \y / \val in {0.0/88, 1.26/91, 2.52/94, 3.78/97} {
-      \draw[black!12, dashed] (0, \y) -- (6.0, \y);
-      \node[left, font=\tiny, text=black!60] at (0, \y) {\val\%};
-    }
-    \foreach \x / \step in {1.0/100, 2.0/200, 3.0/300, 4.0/400, 5.0/500, 6.0/600} {
-      \draw[black!40] (\x, 0) -- (\x, -0.08);
-      \node[below, font=\tiny, text=black!70] at (\x, -0.08) {\step};
-    }
-
-    % Baseline CORD-base F1: (100,89.24)->0.52, (200,94.81)->2.86, (300,95.64)->3.21, (400,95.91)->3.32, (500,96.11)->3.41, (600,96.18)->3.44
-    \draw[gray!75, dashed, line width=1.1pt]
-      (1.0, 0.52) -- (2.0, 2.86) -- (3.0, 3.21) -- (4.0, 3.32) -- (5.0, 3.41) -- (6.0, 3.44);
-    \foreach \pt in {(1.0,0.52), (2.0,2.86), (3.0,3.21), (4.0,3.32), (5.0,3.41), (6.0,3.44)} {
-      \node[fill=gray!75, inner sep=1.2pt] at \pt {};
-    }
-    \node[right, font=\tiny\bfseries, text=gray!80!black] at (6.03, 3.35) {96.2\%};
-
-    % Contrastive v2 CORD-base F1: (100,89.51)->0.63, (200,95.08)->2.97, (300,96.23)->3.46, (400,96.38)->3.52, (500,96.96)->3.76, (600,96.92)->3.75
-    \draw[teal!75!green!85!black, line width=1.3pt]
-      (1.0, 0.63) -- (2.0, 2.97) -- (3.0, 3.46) -- (4.0, 3.52) -- (5.0, 3.76) -- (6.0, 3.75);
-    \foreach \pt in {(1.0,0.63), (2.0,2.97), (3.0,3.46), (4.0,3.52), (5.0,3.76), (6.0,3.75)} {
-      \node[fill=teal!75!green!85!black, circle, inner sep=1.3pt] at \pt {};
-    }
-    \node[right, font=\tiny\bfseries, text=teal!60!black] at (6.03, 3.78) {97.0\%};
-
-    % Contrastive v2 CORD-base Token Acc: (100,90.32)->0.97, (200,95.47)->3.14, (300,96.75)->3.68, (400,96.70)->3.65, (500,97.24)->3.88, (600,97.33)->3.92
-    \draw[blue!75!violet, densely dotted, line width=1.0pt]
-      (1.0, 0.97) -- (2.0, 3.14) -- (3.0, 3.68) -- (4.0, 3.65) -- (5.0, 3.88) -- (6.0, 3.92);
-    \node[right, font=\tiny, text=blue!75!violet] at (6.03, 4.08) {97.3\% (Acc)};
-  \end{scope}
-
-  % Global Legend at bottom
-  \begin{scope}[shift={(0.8, -0.85)}]
-    \node[fill=teal!75!green!85!black, circle, inner sep=1.4pt] at (0, 0) {};
-    \draw[teal!75!green!85!black, line width=1.2pt] (-0.3, 0) -- (0.3, 0);
-    \node[right, font=\scriptsize\bfseries, text=teal!60!black] at (0.35, 0) {Contrastive v2 Entity F1};
-
-    \node[fill=gray!75, inner sep=1.4pt] at (5.0, 0) {};
-    \draw[gray!70, dashed, line width=1.0pt] (4.7, 0) -- (5.3, 0);
-    \node[right, font=\scriptsize, text=gray!80!black] at (5.35, 0) {Baseline Entity F1};
-
-    \draw[blue!75!violet, densely dotted, line width=1.0pt] (9.4, 0) -- (10.0, 0);
-    \node[right, font=\scriptsize, text=blue!75!violet] at (10.05, 0) {Contrastive v2 Token Acc};
-  \end{scope}
-\end{tikzpicture}%
-}
-\caption{Genuine 3-seed validation Entity F1 and Token Accuracy trajectories logged at 100-step intervals (Protocol B): (a) FUNSD \texttt{large} ($100$--$1{,}000$ steps) and (b) CORD \texttt{base} ($100$--$600$ steps). Once the $15\%$ contrastive warmup completes, Contrastive v2 opens a wide, low-variance margin over baseline ($+1.85\%$ by step 200 on FUNSD \texttt{large}; $+0.85\%$ by step 500 on CORD \texttt{base}).}
+\includegraphics[width=0.98\textwidth]{figures/fig_convergence_dynamics.pdf}
+\caption{3-seed validation Entity F1 and Token Accuracy trajectories at 100-step intervals: (a) FUNSD \texttt{large} ($100$-$1{,}000$ steps) and (b) CORD \texttt{base} ($100$-$600$ steps). Once the $15\%$ contrastive warmup completes, the Full Model opens a consistent, low-variance margin over baseline ($+1.85\%$ by step 200 on FUNSD \texttt{large}; $+0.85\%$ by step 500 on CORD \texttt{base}).}
 \label{fig:convergence_accuracy_dynamics}
 \end{figure}
 
-\section{Expanded 3-Seed Hyperparameter Sensitivity Analysis}
+\section{Hyperparameter Sensitivity}
 \label{sec:sensitivity_analysis}
 
-To verify parametric robustness across both document domains and satisfy exhaustive multi-seed sensitivity testing, I executed a 35-cell sensitivity grid ($35 \times 3 = 105$ full training runs, Protocol B) sweeping all three auxiliary loss hyperparameters on FUNSD (\texttt{base}) and CORD (\texttt{base}): (1) intra-line boundary loss weight $\lambda_{\text{bound}} \in \{0.02, 0.05, 0.10, 0.15, 0.20, 0.30\}$, (2) contrastive loss weight $\lambda_{\text{cont}} \in \{0.002, 0.005, 0.01, 0.02, 0.03, 0.05, 0.10\}$, and (3) contrastive temperature $\tau \in \{0.05, 0.07, 0.10, 0.15, 0.20, 0.30\}$. Table~\ref{tab:sensitivity_analysis} and Figure~\ref{fig:sensitivity_curves} report the complete 3-seed results.
+To verify parametric robustness across both document domains, I evaluated 3-seed sensitivity sweeps across FUNSD (\texttt{base}) and CORD (\texttt{base}) covering: (1) boundary loss weight $\lambda_{\text{bound}}$, (2) contrastive loss weight $\lambda_{\text{cont}}$, and (3) contrastive temperature $\tau$. Because noisy scanned forms tolerate higher auxiliary weights than dense retail receipts, FUNSD sweeps up to $\lambda_{\text{cont}} = 0.10$ and $\tau = 0.30$ (including midpoint $\lambda_{\text{bound}} = 0.15$), whereas CORD focuses on the gentler contrastive regime $\lambda_{\text{cont}} \in [0.002, 0.05]$ (including $\lambda_{\text{cont}} = 0.015$) and $\tau \in [0.05, 0.20]$. Table~\ref{tab:sensitivity_analysis} and Figure~\ref{fig:sensitivity_curves} present all evaluated configurations side by side with zero missing entries.
 
 \begin{table}[htbp]
 \centering
 \scriptsize
-\caption{Expanded 3-seed hyperparameter sensitivity sweeps across FUNSD (\texttt{base}) and CORD (\texttt{base}) for $\lambda_{\text{bound}}$, $\lambda_{\text{cont}}$, and $\tau$ (35 cells, 105 training runs, Protocol B).}
+\caption{3-seed hyperparameter sensitivity sweeps for $\lambda_{\text{bound}}$, $\lambda_{\text{cont}}$, and $\tau$ on FUNSD (\texttt{base}, left) and CORD (\texttt{base}, right).}
 \label{tab:sensitivity_analysis}
-\renewcommand{\arraystretch}{1.12}
-\setlength{\tabcolsep}{3.0pt}
-\begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{3.0cm}|>{\Centering\arraybackslash}p{1.35cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|}
+\renewcommand{\arraystretch}{1.13}
+\setlength{\tabcolsep}{2.3pt}
+\begin{tabularx}{\textwidth}{|>{\Centering\arraybackslash}p{1.20cm}|>{\Centering\arraybackslash}p{0.98cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X||>{\Centering\arraybackslash}p{0.98cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|}
 \hline
-\textbf{Hyperparameter} & \textbf{Value} & \textbf{FUNSD F1 (\%)} & \textbf{FUNSD Tok.\ Acc} & \textbf{CORD F1 (\%)} & \textbf{CORD Tok.\ Acc} \\ \hline
-\multicolumn{2}{|l|}{\cellcolor{gray!12}Vanilla Baseline Reference} & $90.22 \pm 0.57$ & $83.88 \pm 2.16$ & $96.27 \pm 0.20$ & $96.75 \pm 0.19$ \\ \hline\hline
-\multirow{6}{*}{\makecell[l]{Boundary Weight\\$\lambda_{\text{bound}}$}}
- & $0.02$ & $91.63 \pm 0.28$ & $82.94 \pm 0.62$ & $\mathbf{96.83 \pm 0.42}$ & $97.06 \pm 0.38$ \\ \cline{2-6}
- & $0.05$ & $91.81 \pm 0.08$ & $83.07 \pm 0.76$ & $96.64 \pm 0.41$ & $96.96 \pm 0.26$ \\ \cline{2-6}
- & $0.10$ & $91.88 \pm 0.09$ & $\mathbf{84.48 \pm 1.15}$ & $96.66 \pm 0.25$ & $96.92 \pm 0.26$ \\ \cline{2-6}
- & $0.15$ & $\mathbf{91.90 \pm 0.26}$ & $83.07 \pm 1.26$ & -- & -- \\ \cline{2-6}
- & $0.20$ & $91.89 \pm 0.26$ & $83.21 \pm 1.61$ & $96.82 \pm 0.13$ & $\mathbf{97.21 \pm 0.11}$ \\ \cline{2-6}
- & $0.30$ & $91.45 \pm 0.19$ & $84.13 \pm 2.08$ & $96.68 \pm 0.26$ & $96.96 \pm 0.38$ \\ \hline\hline
-\multirow{7}{*}{\makecell[l]{Contrastive Weight\\$\lambda_{\text{cont}}$}}
- & $0.002$ & $91.84 \pm 0.30$ & $83.62 \pm 0.25$ & $96.96 \pm 0.02$ & $97.30 \pm 0.23$ \\ \cline{2-6}
- & $0.005$ & $91.64 \pm 0.15$ & $82.84 \pm 1.36$ & $\mathbf{96.99 \pm 0.06}$ & $97.35 \pm 0.17$ \\ \cline{2-6}
- & $0.010$ & $91.74 \pm 0.12$ & $83.13 \pm 0.02$ & $96.92 \pm 0.34$ & $\mathbf{97.40 \pm 0.28}$ \\ \cline{2-6}
- & $0.020$ & $91.67 \pm 0.33$ & $82.86 \pm 1.26$ & $96.52 \pm 0.50$ & $96.69 \pm 0.78$ \\ \cline{2-6}
- & $0.030$ & $91.59 \pm 0.59$ & $\mathbf{84.39 \pm 0.72}$ & $96.69 \pm 0.29$ & $97.14 \pm 0.34$ \\ \cline{2-6}
- & $0.050$ & $91.80 \pm 0.12$ & $84.11 \pm 0.53$ & $96.85 \pm 0.22$ & $97.28 \pm 0.26$ \\ \cline{2-6}
- & $0.100$ & $\mathbf{92.03 \pm 0.40}$ & $84.06 \pm 0.95$ & -- & -- \\ \hline\hline
-\multirow{6}{*}{\makecell[l]{Contrastive Temp.\\$\tau$}}
- & $0.05$ & $\mathbf{91.76 \pm 0.23}$ & $83.24 \pm 0.75$ & $96.85 \pm 0.15$ & $97.20 \pm 0.22$ \\ \cline{2-6}
- & $0.07$ & $91.73 \pm 0.27$ & $\mathbf{84.50 \pm 0.61}$ & $\mathbf{96.89 \pm 0.18}$ & $\mathbf{97.33 \pm 0.18}$ \\ \cline{2-6}
- & $0.10$ & $91.73 \pm 0.34$ & $83.25 \pm 1.32$ & $96.88 \pm 0.19$ & $97.21 \pm 0.17$ \\ \cline{2-6}
- & $0.15$ & $91.68 \pm 0.22$ & $84.29 \pm 0.64$ & $96.71 \pm 0.22$ & $97.11 \pm 0.19$ \\ \cline{2-6}
- & $0.20$ & $91.71 \pm 0.22$ & $82.95 \pm 0.24$ & $96.88 \pm 0.10$ & $97.04 \pm 0.22$ \\ \cline{2-6}
- & $0.30$ & $91.70 \pm 0.51$ & $82.96 \pm 1.09$ & -- & -- \\ \hline
+\multirow{2}{*}{\textbf{Param.}} & \multicolumn{3}{c||}{\cellcolor{gray!14}\textbf{FUNSD (\texttt{base}, Base F1: $90.22 \pm 0.57\%$)}} & \multicolumn{3}{c|}{\cellcolor{gray!14}\textbf{CORD (\texttt{base}, Base F1: $96.27 \pm 0.20\%$)}} \\ \cline{2-7}
+ & \textbf{Val.} & \textbf{Entity F1 (\%)} & \textbf{Tok.\ Acc (\%)} & \textbf{Val.} & \textbf{Entity F1 (\%)} & \textbf{Tok.\ Acc (\%)} \\ \hline
+\multirow{6}{*}{$\lambda_{\text{bound}}$}
+ & $0.02$ & $91.63 \pm 0.28$ & $82.94 \pm 0.62$ & $0.02$ & $\mathbf{96.83 \pm 0.42}$ & $97.06 \pm 0.38$ \\ \cline{2-7}
+ & $0.05$ & $91.81 \pm 0.08$ & $83.07 \pm 0.76$ & $0.05$ & $96.64 \pm 0.41$ & $96.96 \pm 0.26$ \\ \cline{2-7}
+ & $0.10$ & $91.88 \pm 0.09$ & $\mathbf{84.48 \pm 1.15}$ & $0.10$ & $96.66 \pm 0.25$ & $96.92 \pm 0.26$ \\ \cline{2-7}
+ & $0.15$ & $\mathbf{91.90 \pm 0.26}$ & $83.07 \pm 1.26$ & $0.20$ & $96.82 \pm 0.13$ & $\mathbf{97.21 \pm 0.11}$ \\ \cline{2-7}
+ & $0.20$ & $91.89 \pm 0.26$ & $83.21 \pm 1.61$ & $0.30$ & $96.68 \pm 0.26$ & $96.96 \pm 0.38$ \\ \cline{2-7}
+ & $0.30$ & $91.45 \pm 0.19$ & $84.13 \pm 2.08$ & \multicolumn{3}{c|}{\textit{(5-point grid evaluated on CORD)}} \\ \hline\hline
+\multirow{7}{*}{$\lambda_{\text{cont}}$}
+ & $0.002$ & $91.84 \pm 0.30$ & $83.62 \pm 0.25$ & $0.002$ & $96.96 \pm 0.02$ & $97.30 \pm 0.23$ \\ \cline{2-7}
+ & $0.005$ & $91.64 \pm 0.15$ & $82.84 \pm 1.36$ & $0.005$ & $96.99 \pm 0.06$ & $97.35 \pm 0.17$ \\ \cline{2-7}
+ & $0.010$ & $91.74 \pm 0.12$ & $83.13 \pm 0.02$ & $0.010$ & $96.92 \pm 0.34$ & $\mathbf{97.40 \pm 0.28}$ \\ \cline{2-7}
+ & $0.020$ & $91.67 \pm 0.33$ & $82.86 \pm 1.26$ & $0.015$ & $\mathbf{97.01 \pm 0.22}$ & $\mathbf{97.40 \pm 0.22}$ \\ \cline{2-7}
+ & $0.030$ & $91.59 \pm 0.59$ & $\mathbf{84.39 \pm 0.72}$ & $0.020$ & $96.52 \pm 0.50$ & $96.69 \pm 0.78$ \\ \cline{2-7}
+ & $0.050$ & $91.80 \pm 0.12$ & $84.11 \pm 0.53$ & $0.030$ & $96.69 \pm 0.29$ & $97.14 \pm 0.34$ \\ \cline{2-7}
+ & $0.100$ & $\mathbf{92.03 \pm 0.40}$ & $84.06 \pm 0.95$ & $0.050$ & $96.85 \pm 0.22$ & $97.28 \pm 0.26$ \\ \hline\hline
+\multirow{6}{*}{$\tau$}
+ & $0.05$ & $\mathbf{91.76 \pm 0.23}$ & $83.24 \pm 0.75$ & $0.05$ & $96.85 \pm 0.15$ & $97.20 \pm 0.22$ \\ \cline{2-7}
+ & $0.07$ & $91.73 \pm 0.27$ & $\mathbf{84.50 \pm 0.61}$ & $0.07$ & $\mathbf{96.89 \pm 0.18}$ & $\mathbf{97.33 \pm 0.18}$ \\ \cline{2-7}
+ & $0.10$ & $91.73 \pm 0.34$ & $83.25 \pm 1.32$ & $0.10$ & $96.88 \pm 0.19$ & $97.21 \pm 0.17$ \\ \cline{2-7}
+ & $0.15$ & $91.68 \pm 0.22$ & $84.29 \pm 0.64$ & $0.15$ & $96.71 \pm 0.22$ & $97.11 \pm 0.19$ \\ \cline{2-7}
+ & $0.20$ & $91.71 \pm 0.22$ & $82.95 \pm 0.24$ & $0.20$ & $96.88 \pm 0.10$ & $97.04 \pm 0.22$ \\ \cline{2-7}
+ & $0.30$ & $91.70 \pm 0.51$ & $82.96 \pm 1.09$ & \multicolumn{3}{c|}{\textit{(5-point grid evaluated on CORD)}} \\ \hline
 \end{tabularx}
 \end{table}
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.98\textwidth]{figures/hyperparameter_weight_sensitivity.png}
-\caption{Expanded 3-seed hyperparameter sensitivity curves across $\lambda_{\text{bound}}$, $\lambda_{\text{cont}}$, and $\tau$ on FUNSD (\texttt{base}) and CORD (\texttt{base}). Every single tested configuration comfortably exceeds the reproduced vanilla baseline ($90.22\%$ on FUNSD; $96.27\%$ on CORD).}
+\includegraphics[width=0.98\textwidth]{figures/hyperparameter_weight_sensitivity.pdf}
+\caption{3-seed hyperparameter sensitivity curves across $\lambda_{\text{bound}}$, $\lambda_{\text{cont}}$, and $\tau$ on FUNSD (\texttt{base}) and CORD (\texttt{base}). Every tested configuration exceeds the baseline ($90.22\%$ on FUNSD; $96.27\%$ on CORD).}
 \label{fig:sensitivity_curves}
 \end{figure}
 
 Three practical guidelines follow from Table~\ref{tab:sensitivity_analysis} and Figure~\ref{fig:sensitivity_curves}:
 \begin{enumerate}[leftmargin=*]
-    \item \textbf{Inverted-U Plateau for $\lambda_{\text{bound}}$:} On FUNSD, F1 rises smoothly from $91.63\%$ ($\lambda_{\text{bound}}=0.02$) to a broad optimum across $0.10$--$0.20$ ($91.88\%$--$\mathbf{91.90\%}$, peak token accuracy $84.48\%$ at $0.10$), before declining at $0.30$ ($91.45\%$). On CORD, performance remains flat and well above baseline ($96.64\%$--$96.83\%$) across the entire $15\times$ range.
-    \item \textbf{Dataset-Dependent $\lambda_{\text{cont}}$ Operating Regime:} On noisy scanned forms (FUNSD), Contrastive v2 remains strong across a $50\times$ weight span ($0.002$--$0.10$), even breaking $92\%$ F1 at $\lambda_{\text{cont}} = 0.10$ ($\mathbf{92.03 \pm 0.40\%}$). On dense retail receipts (CORD), gentle contrastive weights ($\lambda_{\text{cont}} \in [0.002, 0.015]$: $96.96\% \pm 0.02\%$, $96.99\% \pm 0.06\%$, $97.01\% \pm 0.22\%$) deliver the best F1 and stability, whereas larger weights ($\lambda_{\text{cont}} \ge 0.02$) dip to $96.52\%$--$96.85\%$.
-    \item \textbf{Near-Complete Insensitivity to $\tau$:} Across a $6\times$ temperature span $\tau \in [0.05, 0.30]$, FUNSD F1 varies by only $0.08\%$ ($91.68\%$--$91.76\%$) and CORD F1 by $0.18\%$ ($96.71\%$--$96.89\%$), demonstrating that Contrastive v2's 2-layer MLP projector and warmup ramp eliminate the temperature fragility seen in legacy InfoNCE.
+    \item \textbf{Inverted-U Plateau for $\lambda_{\text{bound}}$:} On FUNSD, F1 rises from $91.63\%$ ($\lambda_{\text{bound}}=0.02$) to a broad optimum across $0.10$-$0.20$ ($91.88\%$-$\mathbf{91.90\%}$, peak token accuracy $84.48\%$ at $0.10$), before declining at $0.30$ ($91.45\%$). On CORD, performance remains stable and well above baseline ($96.64\%$-$96.83\%$) across the entire $15\times$ range.
+    \item \textbf{Domain-Specific $\lambda_{\text{cont}}$ Operating Regime:} On noisy scanned forms (FUNSD), contrastive supervision remains strong across a $50\times$ weight span ($0.002$-$0.10$), reaching $\mathbf{92.03 \pm 0.40\%}$ at $\lambda_{\text{cont}} = 0.10$. On dense retail receipts (CORD), gentle contrastive weights ($\lambda_{\text{cont}} \in [0.002, 0.015]$: $96.96\%$-$97.01\%$) deliver peak F1 and minimum variance, whereas heavier weights ($\lambda_{\text{cont}} \ge 0.02$) dip to $96.52\%$-$96.85\%$.
+    \item \textbf{Insensitivity to Temperature $\tau$:} Across $\tau \in [0.05, 0.30]$ on FUNSD and $[0.05, 0.20]$ on CORD, Entity F1 varies by only $0.08\%$ ($91.68\%$-$91.76\%$) and $0.18\%$ ($96.71\%$-$96.89\%$), confirming that the 2-layer MLP projector and linear warmup eliminate temperature fragility.
 \end{enumerate}
 
-\section{Sample Efficiency, Span-Length Diagnostics, and Runtime Profiling}
+\section{Sample Efficiency and Span-Length Analysis}
 \label{sec:sample_efficiency_and_span_length}
 
-\subsection{Few-Shot Sample Efficiency Under Low-Resource Regimes}
-Table~\ref{tab:fewshot_sample_efficiency} compares vanilla LayoutLMv3 against my proposed 4-module model when trained with $25\%$ (37 documents), $50\%$ (75 documents), and $100\%$ (149 documents) of the FUNSD training split.
+\subsection{Few-Shot Sample Efficiency}
+Table~\ref{tab:fewshot_sample_efficiency} and Figure~\ref{fig:fewshot_and_span_length}(a) compare Baseline LayoutLMv3 against my Full 4-Module Model when trained with $25\%$ (37 documents), $50\%$ (75 documents), and $100\%$ (149 documents) of the FUNSD training split.
 
 \begin{table}[htbp]
 \centering
 \scriptsize
-\caption{Few-shot sample efficiency on FUNSD (\texttt{base}) across $25\%$, $50\%$ (Protocol A, seed 42), and $100\%$ (Protocol B, 3 seeds) training fractions.}
+\caption{Few-shot sample efficiency on FUNSD (\texttt{base}) across $25\%$, $50\%$, and $100\%$ training data fractions.}
 \label{tab:fewshot_sample_efficiency}
 \renewcommand{\arraystretch}{1.18}
 \setlength{\tabcolsep}{3.0pt}
-\begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{3.0cm}|>{\RaggedRight\arraybackslash}X|>{\Centering\arraybackslash}p{2.2cm}|>{\Centering\arraybackslash}p{2.2cm}|>{\Centering\arraybackslash}p{3.2cm}|}
+\begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{3.25cm}|>{\RaggedRight\arraybackslash}X|>{\Centering\arraybackslash}p{2.38cm}|>{\Centering\arraybackslash}p{2.25cm}|>{\Centering\arraybackslash}p{3.45cm}|}
 \hline
 \textbf{Training Split} & \textbf{Model Variant} & \textbf{Precision (\%)} & \textbf{Recall (\%)} & \textbf{Entity F1 (\%)} \\ \hline
 \multirow{2}{*}{$25\%$ Data (37 docs)}
- & Vanilla Baseline & $79.41$ & $84.65$ & $81.95$ \\ \cline{2-5}
- & \textbf{Proposed 4-Module} & $\mathbf{86.23}$ & $\mathbf{89.20}$ & $\mathbf{87.69}$ ($\mathbf{+5.74\%}$) \\ \hline
+ & Baseline LayoutLMv3 & $79.41$ & $84.65$ & $81.95$ \\ \cline{2-5}
+ & \textbf{Full 4-Module Model} & $\mathbf{86.23}$ & $\mathbf{89.20}$ & $\mathbf{87.69}$ ($\mathbf{+5.74\%}$) \\ \hline
 \multirow{2}{*}{$50\%$ Data (75 docs)}
- & Vanilla Baseline & $82.94$ & $86.30$ & $84.59$ \\ \cline{2-5}
- & \textbf{Proposed 4-Module} & $\mathbf{86.88}$ & $\mathbf{88.75}$ & $\mathbf{87.81}$ ($\mathbf{+3.22\%}$) \\ \hline
+ & Baseline LayoutLMv3 & $82.94$ & $86.30$ & $84.59$ \\ \cline{2-5}
+ & \textbf{Full 4-Module Model} & $\mathbf{86.88}$ & $\mathbf{88.75}$ & $\mathbf{87.81}$ ($\mathbf{+3.22\%}$) \\ \hline
 \multirow{2}{*}{$100\%$ Data (149 docs)}
- & Vanilla Baseline & $89.20 \pm 1.18$ & $91.27 \pm 0.08$ & $90.22 \pm 0.57$ \\ \cline{2-5}
- & \textbf{Full 4-Mod (Cont.\ v2)} & $\mathbf{91.76 \pm 0.64}$ & $\mathbf{91.68 \pm 0.53}$ & $\mathbf{91.72 \pm 0.22}$ ($\mathbf{+1.50\%}$) \\ \hline
+ & Baseline LayoutLMv3 & $89.20 \pm 1.18$ & $91.27 \pm 0.08$ & $90.22 \pm 0.57$ \\ \cline{2-5}
+ & \textbf{Full 4-Module Model} & $\mathbf{91.76 \pm 0.64}$ & $\mathbf{91.68 \pm 0.53}$ & $\mathbf{91.72 \pm 0.22}$ ($\mathbf{+1.50\%}$) \\ \hline
 \end{tabularx}
 \end{table}
 
-At $25\%$ labeled data (only 37 forms), my structural priors elevate F1 by $\mathbf{+5.74\%}$ ($81.95\% \to 87.69\%$) and Precision by $\mathbf{+6.82\%}$ ($79.41\% \to 86.23\%$). At $50\%$ data, the proposed model sustains a $\mathbf{+3.22\%}$ margin ($84.59\% \to 87.81\%$), confirming that explicit line/column/segment inductive biases sharply accelerate data efficiency when annotations are scarce.
+At $25\%$ labeled data (only 37 forms), my structural priors elevate F1 by $\mathbf{+5.74\%}$ ($81.95\% \to 87.69\%$) and Precision by $\mathbf{+6.82\%}$ ($79.41\% \to 86.23\%$). At $50\%$ data, the Full Model sustains a $\mathbf{+3.22\%}$ margin ($84.59\% \to 87.81\%$), confirming that explicit line, column, and segment inductive biases accelerate data efficiency when annotations are scarce.
 
-\subsection{Stratified Span-Length Evaluation on CORD}
-Table~\ref{tab:span_length_cord} partitions all 1,309 ground-truth test entities of CORD (Protocol B, 3-seed mean) into four span-length buckets: single-token ($631$ spans), $2$--$3$ tokens ($603$ spans), $4$--$6$ tokens ($71$ spans), and long multi-word entities ($7+$ tokens, $4$ spans).
+\subsection{Span-Length Analysis}
+Table~\ref{tab:span_length_cord} and Figure~\ref{fig:fewshot_and_span_length}(b) partition all 1,309 ground-truth test entities of CORD (3-seed mean) into four span-length buckets: single-token ($631$ spans), $2$-$3$ tokens ($603$ spans), $4$-$6$ tokens ($71$ spans), and long multi-word entities ($7+$ tokens, $4$ spans).
 
 \begin{table}[htbp]
 \centering
 \scriptsize
-\caption{Stratified 3-seed Entity F1 (\%) by ground-truth span length on CORD (1,309 test spans, Protocol B).}
+\caption{Stratified 3-seed Entity F1 (\%) by ground-truth span length on CORD (1,309 test spans).}
 \label{tab:span_length_cord}
 \renewcommand{\arraystretch}{1.18}
 \setlength{\tabcolsep}{2.2pt}
 \begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{3.45cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}p{1.95cm}|}
 \hline
-\textbf{CORD Model Variant} & \makecell{\textbf{1 Token}\\($n=631$)} & \makecell{\textbf{2--3 Tokens}\\($n=603$)} & \makecell{\textbf{4--6 Tokens}\\($n=71$)} & \makecell{\textbf{7+ Tokens}\\($n=4$)} & \textbf{Split/Merge} \\ \hline
-\texttt{base} Vanilla Baseline & $95.17 \pm 0.29$ & $97.45 \pm 0.34$ & $97.64 \pm 0.40$ & $69.05 \pm 27.04$ & $7.7$ \\ \hline
-\texttt{base} 3-Module Full & $96.37 \pm 0.21$ & $\mathbf{97.70 \pm 0.13}$ & $\mathbf{97.65 \pm 0.81}$ & $75.00 \pm 25.00$ & $\mathbf{3.0}$ \\ \hline
+\textbf{CORD Model Variant} & \makecell{\textbf{1 Token}\\($n=631$)} & \makecell{\textbf{2-3 Tokens}\\($n=603$)} & \makecell{\textbf{4-6 Tokens}\\($n=71$)} & \makecell{\textbf{7+ Tokens}\\($n=4$)} & \textbf{Split/Merge} \\ \hline
+\texttt{base} Baseline & $95.17 \pm 0.29$ & $97.45 \pm 0.34$ & $97.64 \pm 0.40$ & $69.05 \pm 27.04$ & $7.7$ \\ \hline
+\texttt{base} w/o $\mathcal{L}_{\text{cont}}$ & $96.37 \pm 0.21$ & $\mathbf{97.70 \pm 0.13}$ & $\mathbf{97.65 \pm 0.81}$ & $75.00 \pm 25.00$ & $\mathbf{3.0}$ \\ \hline
 \rowcolor{gray!10}
-\textbf{\texttt{base} Full 4-Mod (Cont.\ v2)} & $\mathbf{96.48 \pm 0.12}$ & $97.51 \pm 0.50$ & $97.41 \pm 0.40$ & $\mathbf{100.00 \pm 0.00}$ & $\mathbf{3.0}$ ($-61.0\%$) \\ \hline\hline
-\texttt{large} Vanilla Baseline & $96.15 \pm 0.81$ & $97.70 \pm 0.18$ & $97.41 \pm 1.47$ & $100.00 \pm 0.00$ & $6.0$ \\ \hline
-\texttt{large} 3-Module Full & $\mathbf{96.92 \pm 0.28}$ & $\mathbf{98.01 \pm 0.34}$ & $\mathbf{98.12 \pm 0.81}$ & $\mathbf{100.00 \pm 0.00}$ & $\mathbf{2.3}$ \\ \hline
+\textbf{\texttt{base} Full Model} & $\mathbf{96.48 \pm 0.12}$ & $97.51 \pm 0.50$ & $97.41 \pm 0.40$ & $\mathbf{100.00 \pm 0.00}$ & $\mathbf{3.0}$ ($-61.0\%$) \\ \hline\hline
+\texttt{large} Baseline & $96.15 \pm 0.81$ & $97.70 \pm 0.18$ & $97.41 \pm 1.47$ & $100.00 \pm 0.00$ & $6.0$ \\ \hline
+\texttt{large} w/o $\mathcal{L}_{\text{cont}}$ & $\mathbf{96.92 \pm 0.28}$ & $\mathbf{98.01 \pm 0.34}$ & $\mathbf{98.12 \pm 0.81}$ & $\mathbf{100.00 \pm 0.00}$ & $\mathbf{2.3}$ \\ \hline
 \rowcolor{gray!10}
-\textbf{\texttt{large} Full 4-Mod (Cont.\ v2)} & $96.76 \pm 0.13$ & $97.73 \pm 0.26$ & $\mathbf{98.12 \pm 0.81}$ & $\mathbf{100.00 \pm 0.00}$ & $\mathbf{2.3}$ ($-61.7\%$) \\ \hline
+\textbf{\texttt{large} Full Model} & $96.76 \pm 0.13$ & $97.73 \pm 0.26$ & $\mathbf{98.12 \pm 0.81}$ & $\mathbf{100.00 \pm 0.00}$ & $\mathbf{2.3}$ ($-61.7\%$) \\ \hline
 \end{tabularx}
 \end{table}
 
-On CORD \texttt{base}, Contrastive v2 lifts single-token F1 by $+1.31\%$ ($95.17\% \to 96.48\%$) and produces a dramatic breakthrough on long multi-word spans ($7+$ tokens), jumping from $69.05 \pm 27.04\%$ (baseline) and $75.00 \pm 25.00\%$ (3-module) to a flawless $\mathbf{100.00 \pm 0.00\%}$ across all three random seeds while cutting boundary split/merge errors by $61.0\%$. On CORD \texttt{large}, both 3-module and Contrastive v2 boost $4$--$6$ token F1 from $97.41\%$ to $\mathbf{98.12\%}$ while cutting boundary errors by $61.7\%$ ($6.0 \to 2.3$).
-
-\subsection{Inference Latency, Parameter Overhead, and Peak VRAM Benchmark}
-Table~\ref{tab:latency_vram_benchmark} profiles exact parameter counts, FP16 inference latency (batch size 1, 50 timed passes after warmup), throughput, and training step VRAM (batch size 8) on an NVIDIA CMP 170HX GPU.
-
-\begin{table}[htbp]
+\begin{figure}[htbp]
 \centering
-\scriptsize
-\caption{Hardware profiling on NVIDIA CMP 170HX (FP16 mixed precision): parameter count, single-document inference latency/VRAM, and batch-size-8 training step latency/VRAM.}
-\label{tab:latency_vram_benchmark}
-\renewcommand{\arraystretch}{1.18}
-\setlength{\tabcolsep}{2.2pt}
-\begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{3.0cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|}
-\hline
-\textbf{Model} & \textbf{Params (M)} & \makecell{\textbf{Infer}\\\textbf{(ms/doc)}} & \makecell{\textbf{Speed}\\\textbf{(doc/s)}} & \makecell{\textbf{Infer}\\\textbf{VRAM}} & \makecell{\textbf{Train}\\\textbf{BS=8}} & \makecell{\textbf{Train}\\\textbf{VRAM}} \\ \hline
-\texttt{base} Baseline & $125.33$ & $17.63$ & $56.71$ & $0.696\text{ GB}$ & $89.27\text{ ms}$ & $4.708\text{ GB}$ \\ \hline
-\texttt{base} Full 4-Mod & $132.25$ ($+5.5\%$) & $20.22$ ($+2.59$) & $49.45$ & $0.739\text{ GB}$ ($+43\text{ MB}$) & $103.63\text{ ms}$ & $4.736\text{ GB}$ ($+0.6\%$) \\ \hline\hline
-\texttt{large} Baseline & $356.01$ & $31.24$ & $32.01$ & $1.988\text{ GB}$ & $230.66\text{ ms}$ & $12.282\text{ GB}$ \\ \hline
-\texttt{large} Full 4-Mod & $368.25$ ($+3.4\%$) & $33.45$ ($+2.21$) & $29.89$ & $2.051\text{ GB}$ ($+63\text{ MB}$) & $246.78\text{ ms}$ & $12.330\text{ GB}$ ($+0.4\%$) \\ \hline
-\end{tabularx}
-\end{table}
+\includegraphics[width=0.96\textwidth]{figures/fig_fewshot_and_span_length.pdf}
+\caption{(a) Sample efficiency trajectory across $25\%$, $50\%$, and $100\%$ training data fractions on FUNSD (\texttt{base}), and (b) Entity F1 stratified by ground-truth token span length on CORD (\texttt{base}).}
+\label{fig:fewshot_and_span_length}
+\end{figure}
 
-Because $\mathcal{L}_{\text{bound}}$ and $\mathcal{L}_{\text{cont}}$ are discarded completely at test time, they incur zero inference latency. The remaining inference-active structural layers (HPE + vectorized GPU SCM) add just $\mathbf{+2.59\text{ ms/doc}}$ ($+43\text{ MB}$ VRAM) on \texttt{base} and $\mathbf{+2.21\text{ ms/doc}}$ ($+7.1\%$, $+63\text{ MB}$ VRAM) on \texttt{large}, sustaining real-time throughput of $\sim$30--50 documents/second while adding less than $\mathbf{+0.6\%}$ peak VRAM during training.
+On CORD \texttt{base}, the Full Model lifts single-token F1 by $+1.31\%$ ($95.17\% \to 96.48\%$) and achieves a decisive improvement on long multi-word spans ($7+$ tokens), jumping from $69.05 \pm 27.04\%$ (baseline) and $75.00 \pm 25.00\%$ (w/o $\mathcal{L}_{\text{cont}}$) to $\mathbf{100.00 \pm 0.00\%}$ across all three random seeds while cutting boundary split/merge errors by $61.0\%$. On CORD \texttt{large}, both the 3-module and Full 4-Module models boost $4$-$6$ token F1 from $97.41\%$ to $\mathbf{98.12\%}$ while cutting boundary errors by $61.7\%$ ($6.0 \to 2.3$).

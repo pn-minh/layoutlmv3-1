@@ -1,0 +1,85 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{calc,arrows.meta,positioning}
+\begin{document}
+\begin{tikzpicture}[xscale=0.98, yscale=0.88]
+  \begin{scope}[shift={(0, 0)}]
+    \node[font=\footnotesize\bfseries, text=black!90] at (3.0, 4.75) {(a) FUNSD (\texttt{large}) Validation Trajectory};
+    \draw[black!60, line width=0.6pt, ->] (0, 0) -- (6.3, 0) node[right, font=\scriptsize] {Steps};
+    \draw[black!60, line width=0.6pt, ->] (0, 0) -- (0, 4.45);
+    \node[rotate=90, anchor=south, font=\scriptsize\bfseries, text=black!75] at (-0.78, 2.15) {Metric (\%)};
+    \foreach \y / \val in {0.0/80, 1.4/85, 2.8/90, 4.2/95} {
+      \draw[black!12, dashed] (0, \y) -- (6.0, \y);
+      \node[left, font=\tiny, text=black!60] at (0, \y) {\val\%};
+    }
+    \foreach \x / \step in {0.6/100, 1.2/200, 2.4/400, 3.6/600, 4.8/800, 6.0/1k} {
+      \draw[black!40] (\x, 0) -- (\x, -0.08);
+      \node[below, font=\tiny, text=black!70] at (\x, -0.08) {\step};
+    }
+    \draw[gray!75, dashed, line width=1.1pt]
+      (0.6, 1.72) -- (1.2, 2.63) -- (1.8, 2.90) -- (2.4, 2.98) -- (3.0, 3.05) -- (3.6, 3.14) -- (4.2, 3.19) -- (4.8, 3.05) -- (5.4, 3.14) -- (6.0, 3.16);
+    \foreach \pt in {(0.6,1.72), (1.2,2.63), (2.4,2.98), (3.6,3.14), (4.8,3.05), (6.0,3.16)} {
+      \node[fill=gray!75, inner sep=1.2pt] at \pt {};
+    }
+    \node[right, font=\tiny\bfseries, text=gray!80!black] at (6.03, 3.10) {91.3\%};
+
+    \draw[teal!75!green!85!black, line width=1.3pt]
+      (1.2, 3.14) -- (1.8, 3.41) -- (2.4, 3.49) -- (3.0, 3.37) -- (3.6, 3.51) -- (4.2, 3.58) -- (4.8, 3.56) -- (5.4, 3.61) -- (6.0, 3.60);
+    \foreach \pt in {(1.2,3.14), (2.4,3.49), (3.6,3.51), (4.8,3.56), (6.0,3.60)} {
+      \node[fill=teal!75!green!85!black, circle, inner sep=1.3pt] at \pt {};
+    }
+    \node[right, font=\tiny\bfseries, text=teal!60!black] at (6.03, 3.68) {92.9\%};
+
+    \draw[blue!75!violet, densely dotted, line width=1.0pt]
+      (1.2, 1.14) -- (1.8, 1.19) -- (2.4, 1.32) -- (3.0, 0.98) -- (3.6, 1.23) -- (4.2, 1.30) -- (4.8, 1.21) -- (5.4, 1.21) -- (6.0, 1.21);
+    \node[right, font=\tiny, text=blue!75!violet] at (6.03, 1.21) {84.3\% (Acc)};
+  \end{scope}
+
+  \begin{scope}[shift={(9.35, 0)}]
+    \node[font=\footnotesize\bfseries, text=black!90] at (3.0, 4.75) {(b) CORD (\texttt{base}) Validation Trajectory};
+    \draw[black!60, line width=0.6pt, ->] (0, 0) -- (6.3, 0) node[right, font=\scriptsize] {Steps};
+    \draw[black!60, line width=0.6pt, ->] (0, 0) -- (0, 4.45);
+    \node[rotate=90, anchor=south, font=\scriptsize\bfseries, text=black!75] at (-0.78, 2.15) {Metric (\%)};
+    \foreach \y / \val in {0.0/88, 1.26/91, 2.52/94, 3.78/97} {
+      \draw[black!12, dashed] (0, \y) -- (6.0, \y);
+      \node[left, font=\tiny, text=black!60] at (0, \y) {\val\%};
+    }
+    \foreach \x / \step in {1.0/100, 2.0/200, 3.0/300, 4.0/400, 5.0/500, 6.0/600} {
+      \draw[black!40] (\x, 0) -- (\x, -0.08);
+      \node[below, font=\tiny, text=black!70] at (\x, -0.08) {\step};
+    }
+    \draw[gray!75, dashed, line width=1.1pt]
+      (1.0, 0.52) -- (2.0, 2.86) -- (3.0, 3.21) -- (4.0, 3.32) -- (5.0, 3.41) -- (6.0, 3.44);
+    \foreach \pt in {(1.0,0.52), (2.0,2.86), (3.0,3.21), (4.0,3.32), (5.0,3.41), (6.0,3.44)} {
+      \node[fill=gray!75, inner sep=1.2pt] at \pt {};
+    }
+    \node[right, font=\tiny\bfseries, text=gray!80!black] at (6.03, 3.35) {96.2\%};
+
+    \draw[teal!75!green!85!black, line width=1.3pt]
+      (1.0, 0.63) -- (2.0, 2.97) -- (3.0, 3.46) -- (4.0, 3.52) -- (5.0, 3.76) -- (6.0, 3.75);
+    \foreach \pt in {(1.0,0.63), (2.0,2.97), (3.0,3.46), (4.0,3.52), (5.0,3.76), (6.0,3.75)} {
+      \node[fill=teal!75!green!85!black, circle, inner sep=1.3pt] at \pt {};
+    }
+    \node[right, font=\tiny\bfseries, text=teal!60!black] at (6.03, 3.78) {97.0\%};
+
+    \draw[blue!75!violet, densely dotted, line width=1.0pt]
+      (1.0, 0.97) -- (2.0, 3.14) -- (3.0, 3.68) -- (4.0, 3.65) -- (5.0, 3.88) -- (6.0, 3.92);
+    \node[right, font=\tiny, text=blue!75!violet] at (6.03, 4.08) {97.3\% (Acc)};
+  \end{scope}
+
+  \begin{scope}[shift={(1.2, -0.85)}]
+    \node[fill=teal!75!green!85!black, circle, inner sep=1.4pt] at (0, 0) {};
+    \draw[teal!75!green!85!black, line width=1.2pt] (-0.3, 0) -- (0.3, 0);
+    \node[right, font=\scriptsize\bfseries, text=teal!60!black] at (0.35, 0) {Full Model Entity F1};
+
+    \node[fill=gray!75, inner sep=1.4pt] at (4.7, 0) {};
+    \draw[gray!70, dashed, line width=1.0pt] (4.4, 0) -- (5.0, 0);
+    \node[right, font=\scriptsize, text=gray!80!black] at (5.05, 0) {Baseline Entity F1};
+
+    \draw[blue!75!violet, densely dotted, line width=1.0pt] (9.1, 0) -- (9.7, 0);
+    \node[right, font=\scriptsize, text=blue!75!violet] at (9.75, 0) {Full Model Token Acc};
+  \end{scope}
+\end{tikzpicture}
+\end{document}

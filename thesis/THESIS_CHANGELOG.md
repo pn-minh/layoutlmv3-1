@@ -6,6 +6,13 @@
 
 ---
 
+## [2026-12-03 16:50 ICT] MAJOR STRUCTURAL, VISUAL & XELATEX COMPILATION OVERHAUL
+- **Removed Protocol/Stage & Contrastive Version Labels:** Removed all `Protocol A/B`, `Stage 1/2/3`, and `Contrastive v1/v2` versioning across all chapters, abstracts, tables, and plots, presenting Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$) as a single continuous refinement process.
+- **Standardized Universal Hardware Environment:** Unified hardware specification everywhere to `2x NVIDIA A100 GPUs (80 GB VRAM each)`, listing only GPU model and VRAM capacity and removing detailed component/software spec tables and Section 4.8.3 (Hardware Benchmarking).
+- **Concise Headings & Unnumbered Conclusion:** Stripped redundant qualifiers across section headings (e.g., `Ablation Studies`, `Error Breakdown`, `Hyperparameter Sensitivity Analysis`, `Sample Efficiency and Span-Length Analysis`), and converted `Conclusion` into an unnumbered independent chapter (`\chapter*{Conclusion}` with TOC entry and unnumbered `\section*{...}`) matching `Preface` and `Abstract`.
+- **Rotated Vertical Column Charts & Split Ablation Tables:** Rotated Figure 4.1 (`fig_main_results.pdf`) and Figure 4.6 (`fig_per_class_breakdown.pdf`) 90 degrees counter-clockwise into vertical column charts; split the 28-row ablation table into two compact tables (`Table 4.5` for `base` and `Table 4.6` for `large`) with zero margin overflow; aligned `Table 4.9` (`tab:sensitivity_analysis`) cleanly without empty `--` cells.
+- **Overleaf XeLaTeX Ultra-Fast Optimization & Typography Cleanup:** Pre-compiled all 9 Chapter 4 figures and Chapter 3 architecture diagram into compact standalone vector PDFs (`17-23 KB` each), removed `microtype`/unused TikZ preamble packages, placed `hyperref` last, added `$pdf_mode = 5` `latexmkrc`, replaced all AI em/en dashes with standard hyphens, and verified **0 Overfull `\hbox` and 0 Overfull `\vbox` warnings**.
+
 ## [2026-12-01 16:35 ICT] GENUINE 53-CELL (159-RUN) CONTRASTIVE v2 SUITE INTEGRATED — ZERO TEMPORARY NUMBERS
 - **Full 53-Cell / 159-Run Dual-CMP 170HX Suite Completed:** Replaced all temporary/preliminary figures across the English thesis (`chapter0`, `chapter1`, `chapter3`, `chapter4`, `chapter5`, `acronyms`, `abstract`), standalone English & Vietnamese abstracts, Vietnamese Chapter 4 tracker, and Weekly Report slides/script with 100% genuine, verified 3-seed results (`seeds = {42, 123, 1993}`).
 - **Upgraded Contrastive v2 (`contrastive_v2_sup10`):** 2-layer MLP projectors (`LR=1e-4`), continuous 2D IoA overlap soft targets ($\tau = 0.10$), 15% linear warmup, and FP32 entity-type Supervised Contrastive (SupCon, $\gamma_{\text{sup}} = 1.00$) regularization.

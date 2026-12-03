@@ -6,33 +6,29 @@
 \else
   \usepackage{fontspec}
 \fi
-\usepackage[english]{babel}
 \usepackage{scrextend}
 \usepackage{import}
 \usepackage{graphicx}
-\usepackage{float}
 \usepackage{indentfirst}
 \usepackage{tikz}
-\usetikzlibrary{calc,arrows.meta,positioning}
+\usetikzlibrary{calc}
 \usepackage{cite}
-\usepackage{amsmath}
-\usepackage{amssymb}
+\usepackage{amsmath,amssymb}
 \usepackage{enumitem}
 \usepackage{multirow}
-\usepackage{subcaption}
-\usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{longtable}
 \usepackage{colortbl}
 \usepackage{ragged2e}
 \usepackage{makecell}
-\usepackage{microtype}
-\usepackage[hypertexnames=false]{hyperref}
+\usepackage{titlesec}
+\usepackage[a4paper,left=30mm,top=25mm,bottom=30mm,right=20mm]{geometry}
+
+% Load hyperref last so bookmarks and anchors converge in minimum passes
+\usepackage[hypertexnames=false,bookmarksnumbered=true]{hyperref}
 
 % Prevent unwanted hyphenation on technical keywords and models
 \hyphenation{LayoutLM}
-
-% Strict Word-Breaking and Non-Hyphenation Constraints
 \hyphenpenalty=10000
 \exhyphenpenalty=10000
 \tolerance=2000
@@ -43,14 +39,14 @@
 \setlength{\emergencystretch}{3em}
 \hfuzz=1pt
 \vfuzz=1pt
+\makeatletter
+\g@addto@macro\@floatboxreset{\ifx\@captype\@undefined\else\def\@tempa{table}\ifx\@captype\@tempa\setlength{\abovecaptionskip}{2pt}\setlength{\belowcaptionskip}{5pt}\fi\fi}
+\makeatother
 
 % Section spacing
-\usepackage{titlesec}
 \titlespacing*{\section}{0pt}{0.5\baselineskip}{0.2\baselineskip}
 \titlespacing*{\subsection}{0pt}{0.4\baselineskip}{0.2\baselineskip}
 
-% Page layout
-\usepackage[a4paper,left=30mm,top=25mm,bottom=30mm,right=20mm]{geometry}
 \newcolumntype{b}{X}
 \newcolumntype{s}{>{\hsize=.5\hsize}X}
 \newcolumntype{C}{>{\Centering\arraybackslash}X}

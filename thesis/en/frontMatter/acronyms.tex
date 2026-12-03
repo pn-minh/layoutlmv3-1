@@ -22,7 +22,7 @@ Optical Character Recognition & OCR & Detecting text regions and transcribing ch
 Hierarchical Position Encoding & HPE & Multi-scale spatial encoding across reading lines, vertical columns, and local blocks \\ \hline
 Segment Context Module & SCM & Module that pools intra-segment tokens and models inter-segment reading-order context \\ \hline
 Intra-Line Boundary Loss & $\mathcal{L}_{\text{bound}}$ & Auxiliary binary cross-entropy loss supervising entity transitions between adjacent intra-line tokens \\ \hline
-Cross-Modal Contrastive Loss & $\mathcal{L}_{\text{cont}}$ & Upgraded Contrastive v2 objective combining 2-layer MLP IoA InfoNCE and FP32 entity-type SupCon \\ \hline
+Cross-Modal Contrastive Loss & $\mathcal{L}_{\text{cont}}$ & Pre-SCM contrastive objective combining 2-layer MLP IoA InfoNCE and entity-type SupCon \\ \hline
 Intersection-over-Area & IoA & Continuous 2D fractional area overlap between a token bounding box and each $16 \times 16$ visual patch \\ \hline
 Supervised Contrastive Learning & SupCon & Contrastive regularization pulling same-category entity tokens together while repelling confusable classes \\ \hline
 Inside-\allowbreak Outside-\allowbreak Beginning & IOB2 / BIO & Sequence-labeling tag scheme marking entity onsets, continuations, and background tokens \\ \hline

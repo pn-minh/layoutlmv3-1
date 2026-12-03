@@ -1,7 +1,7 @@
 \chapter{Introduction}
 \label{chap:introduction}
 
-\section{Background and Core Problem}
+\section{Background and Motivation}
 \label{sec:intro_overview}
 
 Key Information Extraction (KIE) from Visually Rich Documents (VRDs) - including administrative questionnaires, commercial invoices, tax declarations, and retail receipts - is a core problem in Document Artificial Intelligence \cite{cui2021documentai}. Unlike standard natural language streams where semantics are governed by one-dimensional word order, VRDs encode meaning at the intersection of lexical content, two-dimensional geometric layout, and visual typography \cite{xu2020layoutlm,huang2022layoutlmv3}. Whether a numeric token represents an item count, a unit price, a tax deduction, or a grand total is determined by its column alignment, its spatial proximity to key headers, and its visual emphasis (e.g., boldface or enlarged font).
@@ -18,12 +18,12 @@ Pre-trained multimodal Transformers, most notably LayoutLMv3 \cite{huang2022layo
     In compact forms and thermal receipts, distinct semantic entities frequently appear side by side on the same horizontal reading line - for example, an inline prompt followed immediately by its value (\texttt{TO: George Baroody}) or a dense receipt row containing quantity, item name, and price. Standard token-wise cross-entropy applies no pairwise transition penalty between adjacent intra-line tokens, causing neighboring spans on the same line to merge into a single erroneous entity.
 \end{enumerate}
 
-The objective of my thesis is to overcome these limitations - while further reinforcing cross-modal alignment between text tokens and visual patches - within a unified, structure-aware architecture that requires no training from scratch, discards all auxiliary loss heads at inference time, and adds minimal structural latency ($+2.21\text{ ms/doc}$ and $+63\text{ MB}$ VRAM on \texttt{large}).
+The objective of my thesis is to overcome these limitations - while reinforcing cross-modal alignment between text tokens and visual patches - within a unified, structure-aware architecture that requires no pre-training from scratch and discards all auxiliary loss heads at inference time.
 
-\section{Problem Formulation: Input, Output, and Objective}
+\section{Problem Formulation}
 \label{sec:problem_statement}
 
-I formulate Visually Rich Document Key Information Extraction as a multimodal structure-aware sequence labeling and span extraction task. The exact inputs, intermediate topological descriptors, and structured outputs of my model are defined below.
+I formulate Visually Rich Document Key Information Extraction as a multimodal structure-aware sequence labeling and span extraction task. The inputs, topological descriptors, and structured outputs of my model are defined below.
 
 \subsection{Model Input}
 Given a scanned or photographed document page paired with an upstream Optical Character Recognition (OCR) transcript, each input sample $\mathcal{D}$ supplied to the model consists of two synchronized modalities:
@@ -33,15 +33,15 @@ Given a scanned or photographed document page paired with an upstream Optical Ch
 \end{equation}
 where:
 \begin{itemize}
-    \item \textbf{Visual Page Image ($\mathbf{I}$):} An RGB document image $\mathbf{I} \in \mathbb{R}^{H \times W \times 3}$, which is resized to $224 \times 224$ pixels and partitioned into $M = 14 \times 14 = 196$ non-overlapping $16 \times 16$ visual patches $\mathbf{P} = (\mathbf{p}_1, \dots, \mathbf{p}_M)$.
+    \item \textbf{Visual Page Image ($\mathbf{I}$):} An RGB document image $\mathbf{I} \in \mathbb{R}^{H \times W \times 3}$, resized to $224 \times 224$ pixels and partitioned into $M = 14 \times 14 = 196$ non-overlapping $16 \times 16$ visual patches $\mathbf{P} = (\mathbf{p}_1, \dots, \mathbf{p}_M)$.
     \item \textbf{Subword Token Sequence ($w_i$):} A sequence of $L$ Byte-Pair Encoding (BPE) subword tokens $w_i \in \mathcal{V}$ ($L \le 512$) sorted in reading order.
-    \item \textbf{Normalized 2D Bounding Boxes ($\mathbf{b}_i$):} For each token $w_i$, a 4-tuple of integer coordinates $\mathbf{b}_i = (x_0^{(i)}, y_0^{(i)}, x_1^{(i)}, y_1^{(i)}) \in [0, 1000]^4$ normalized relative to the original page dimensions $(W, H)$, together with derived box width $w^{(i)} = x_1^{(i)} - x_0^{(i)}$ and height $h^{(i)} = y_1^{(i)} - y_0^{(i)}$.
+    \item \textbf{Normalized 2D Bounding Boxes ($\mathbf{b}_i$):} For each token $w_i$, a 4-tuple of integer coordinates $\mathbf{b}_i = (x_0^{(i)}, y_0^{(i)}, x_1^{(i)}, y_1^{(i)}) \in [0, 1000]^4$ normalized relative to page dimensions $(W, H)$, together with derived box width $w^{(i)} = x_1^{(i)} - x_0^{(i)}$ and height $h^{(i)} = y_1^{(i)} - y_0^{(i)}$.
     \item \textbf{OCR Line Segment Index ($s_i$):} A discrete segment identifier $s_i \in \{0, 1, \dots, S-1\}$ grouping tokens that belong to the same horizontal OCR text line ($S \ll L$).
     \item \textbf{Hierarchical Layout Indices $(id_l^{(i)}, id_c^{(i)}, id_b^{(i)})$:} Deterministic structural indices extracted during preprocessing that assign token $w_i$ to its reading line $id_l^{(i)}$, vertical column slot $id_c^{(i)}$, and local paragraph/field block $id_b^{(i)}$.
 \end{itemize}
 
 \subsection{Model Output}
-Given $K$ target semantic entity classes $\mathcal{C} = \{c_1, c_2, \dots, c_K\}$ (e.g., $\texttt{HEADER}$, $\texttt{QUESTION}$, $\texttt{ANSWER}$ on FUNSD, or 30 fine-grained receipt fields such as $\texttt{menu.nm}$ and $\texttt{total.total\_price}$ on CORD), the token-level label space $\mathcal{Y}$ follows the IOB2 scheme of cardinality $|\mathcal{Y}| = 2K + 1$:
+Given $K$ target semantic entity classes $\mathcal{C} = \{c_1, c_2, \dots, c_K\}$ (e.g., \texttt{HEADER}, \texttt{QUESTION}, \texttt{ANSWER} on FUNSD, or 30 fine-grained receipt fields such as \texttt{menu.nm} and \texttt{total.total\_price} on CORD), the token-level label space $\mathcal{Y}$ follows the IOB2 scheme of cardinality $|\mathcal{Y}| = 2K + 1$:
 \begin{equation}
     \mathcal{Y} = \{\texttt{O}\} \cup \bigcup_{k=1}^{K} \left\{ \texttt{B-}c_k, \, \texttt{I-}c_k \right\}.
 \end{equation}
@@ -49,36 +49,35 @@ Given $K$ target semantic entity classes $\mathcal{C} = \{c_1, c_2, \dots, c_K\}
 At inference time, the model $f_{\Theta}(\mathcal{D})$ produces two hierarchical levels of output:
 \begin{enumerate}
     \item \textbf{Token-Level Logits and Tag Sequence:} For each valid word-initial subword token $i \in \{1, \dots, L\}$, the classification head outputs a logit vector $\mathbf{z}_i \in \mathbb{R}^{|\mathcal{Y}|}$ and predicted tag $\hat{y}_i = \arg\max_{y \in \mathcal{Y}} z_{i,y}$, forming the predicted tag sequence $\hat{\mathbf{Y}} = (\hat{y}_1, \dots, \hat{y}_L) \in \mathcal{Y}^L$.
-    \item \textbf{Structured Semantic Entity Spans:} Contiguous sequences of $\texttt{B-}c_k$ followed by zero or more $\texttt{I-}c_k$ tokens are deterministically decoded into a set of structured entity tuples:
+    \item \textbf{Structured Semantic Entity Spans:} Contiguous sequences of $\texttt{B-}c_k$ followed by zero or more $\texttt{I-}c_k$ tokens are deterministically decoded into structured entity tuples:
     \begin{equation}
         \hat{\mathcal{E}} = \left\{ \big( i_{\text{start}}, \, i_{\text{end}}, \, c_k, \, \text{text}(i_{\text{start}}:i_{\text{end}}), \, \mathbf{b}_{\text{union}}(i_{\text{start}}:i_{\text{end}}) \big) \right\},
     \end{equation}
     where each extracted tuple contains the token span boundaries, semantic category $c_k \in \mathcal{C}$, reconstructed surface string, and merged bounding box - directly serializable into JSON records for downstream database or ERP ingestion.
 \end{enumerate}
 
-\section{Real-World Applications}
+\section{Applications}
 \label{sec:real_world_applications}
 
-Because my proposed architecture enhances structural accuracy and boundary precision while preserving the exact inference footprint of a single forward pass, it can be deployed directly across five high-impact industrial domains:
-
+Because my architecture enhances structural accuracy and boundary precision while discarding auxiliary training heads at deployment, it applies directly across five industrial domains:
 \begin{enumerate}
-    \item \textbf{Enterprise ERP, Accounting, and Accounts Payable Automation:}
-    Organizations process millions of multi-vendor invoices, purchase orders, and retail receipts whose layouts vary arbitrarily across suppliers. My model extracts line-item tables (\texttt{menu.nm}, \texttt{menu.cnt}, \texttt{menu.unitprice}, \texttt{menu.price}), tax breakdowns (\texttt{sub\_total.tax\_price}), and settlement totals (\texttt{total.total\_price}, \texttt{total.cashprice}) directly into Enterprise Resource Planning (ERP) systems such as SAP, Oracle NetSuite, or Odoo, eliminating manual data entry and enabling automated three-way matching between purchase orders, goods receipts, and invoices.
+    \item \textbf{Enterprise ERP and Accounts Payable Automation:}
+    Organizations process millions of multi-vendor invoices, purchase orders, and retail receipts whose layouts vary arbitrarily across suppliers. My model extracts line-item tables (\texttt{menu.nm}, \texttt{menu.cnt}, \texttt{menu.unitprice}, \texttt{menu.price}), tax breakdowns (\texttt{sub\_total.tax\_price}), and settlement totals (\texttt{total.total\_price}, \texttt{total.cashprice}) directly into Enterprise Resource Planning (ERP) systems such as SAP, Oracle NetSuite, or Odoo.
 
     \item \textbf{Banking, FinTech KYC, and Automated Underwriting:}
-    Retail and commercial banks evaluate customer onboarding applications, tax returns, payroll stubs, and mortgage questionnaires characterized by dense two-column grids and inline key-value fields. By resolving cross-column coordinate ambiguity via HPE and preventing inline key-value merging via $\mathcal{L}_{\text{bound}}$, the model reliably separates field prompts (\texttt{QUESTION}) from applicant entries (\texttt{ANSWER}), accelerating Know Your Customer (KYC) verification and automated credit risk scoring.
+    Retail and commercial banks evaluate customer onboarding applications, tax returns, payroll stubs, and mortgage questionnaires characterized by dense two-column grids and inline key-value fields. Resolving cross-column coordinate ambiguity via HPE and preventing inline key-value merging via $\mathcal{L}_{\text{bound}}$ reliably separates field prompts (\texttt{QUESTION}) from applicant entries (\texttt{ANSWER}).
 
-    \item \textbf{Healthcare Clinical Records and Insurance Claims Adjudication:}
-    Hospitals and health insurers handle scanned patient intake questionnaires, diagnostic laboratory reports, and medical reimbursement claims that frequently suffer from scan skew, stamp overlays, and hole-punch artifacts. The calibrated Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$) anchors text representations to true local typography while repelling margin and watermark noise, enabling high-precision extraction of patient identifiers, diagnostic codes, and itemized treatment charges.
+    \item \textbf{Healthcare Clinical Records and Insurance Claims:}
+    Hospitals and health insurers handle scanned patient intake questionnaires, diagnostic laboratory reports, and medical reimbursement claims that frequently suffer from scan skew, stamp overlays, and hole-punch artifacts. Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$) anchors text representations to local typography while repelling margin and watermark noise.
 
-    \item \textbf{Global Supply Chain, Logistics, and Customs Clearance:}
-    International freight forwarders and customs brokerages parse bills of lading, commercial packing lists, and certificates of origin containing nested multi-line shipper/consignee blocks alongside dense cargo tables. The Segment Context Module (SCM) maintains semantic consistency across multi-line address blocks while accurately binding column headers to tabular cargo weights and Harmonized System (HS) tariff codes.
+    \item \textbf{Supply Chain, Logistics, and Customs Clearance:}
+    Freight forwarders and customs brokerages parse bills of lading, commercial packing lists, and certificates of origin containing nested multi-line shipper/consignee blocks alongside dense cargo tables. The Segment Context Module (SCM) maintains semantic consistency across multi-line address blocks while binding column headers to tabular cargo weights and tariff codes.
 
-    \item \textbf{E-Government and Legal Archival Digitization:}
-    Public sector agencies digitize historical civil registries, land deeds, and regulatory filings into searchable digital archives. Because the auxiliary boundary and contrastive heads are active only during training, the deployed checkpoint executes at full throughput on standard enterprise GPUs or quantized ONNX/TensorRT runtimes for large-scale batch digitization.
+    \item \textbf{E-Government and Archival Digitization:}
+    Public sector agencies digitize historical civil registries, land deeds, and regulatory filings into searchable digital archives. Because the auxiliary boundary and contrastive heads are active only during training, deployed checkpoints execute cleanly on standard enterprise GPUs or quantized ONNX/TensorRT runtimes.
 \end{enumerate}
 
-\section{Summary of Contributions}
+\section{Contributions}
 \label{sec:contributions}
 
 The main contributions of my graduation thesis are summarized as follows:
@@ -86,17 +85,17 @@ The main contributions of my graduation thesis are summarized as follows:
     \item \textbf{Hierarchical Position Encoding (HPE):}
     I design a deterministic spatial clustering pipeline that decomposes 2D word boxes into reading lines ($id_l$), vertical columns ($id_c$), and logical blocks ($id_b$), projecting their concatenated embeddings into the token stream prior to multimodal self-attention.
 
-    \item \textbf{Segment Context Module (SCM) with ReZero Gating and Onset Embeddings:}
+    \item \textbf{Segment Context Module (SCM):}
     I introduce a lightweight segment-level Transformer encoder over mean-pooled OCR line representations, stabilized by a learnable ReZero residual gate $g$ and paired with a binary segment-onset indicator embedding $\mathbf{e}_{\text{first}}(f_i)$ to eliminate intra-segment label jitter and propagate key-value context across lines.
 
     \item \textbf{Intra-Line Boundary Loss ($\mathcal{L}_{\text{bound}}$):}
-    I formulate an auxiliary pairwise binary classification objective over consecutive tokens within the same reading line ($s_i = s_{i+1}$), sharpening entity transitions and cutting span boundary errors on FUNSD by $82.6\%$.
+    I formulate an auxiliary pairwise binary classification objective over consecutive tokens within the same reading line ($s_i = s_{i+1}$), sharpening entity transitions and cutting span boundary errors by $82.6\%$ on FUNSD and over $61\%$ on CORD.
 
-    \item \textbf{Calibrated Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$, Contrastive v2):}
-    I diagnose why naive symmetric contrastive tuning and linear-projector contrastive v1 trail the 3-module model on receipts and resolve this conflict by aligning pre-SCM token states against detached visual patch anchors via 2-layer MLP projectors, continuous 2D Intersection-over-Area (IoA) soft-target InfoNCE ($\tau = 0.10$), 15\% linear warmup, dedicated projector LR ($10^{-4}$), and FP32 entity-type Supervised Contrastive (SupCon, $\gamma_{\text{sup}} = 1.00$) regularization.
+    \item \textbf{Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$):}
+    I resolve gradient interference between visual-text alignment and token boundary classification by aligning pre-SCM token states against detached visual patch anchors via 2-layer MLP projectors, continuous 2D Intersection-over-Area (IoA) soft-target InfoNCE ($\tau = 0.10$), linear warmup scheduling, and entity-type Supervised Contrastive (SupCon) regularization.
 
-    \item \textbf{Rigorous Multi-Seed Evaluation, Ablations, and Sequence Diagnostics:}
-    Across 3 random seeds ($\{42, 123, 1993\}$) on FUNSD and CORD (spanning a 24-cell A100 leave-one-out ablation suite and a 53-cell / 159-run dual-CMP 170HX Contrastive v2, confusion-matrix, sequence-accuracy, and hyperparameter sensitivity suite), my Full 4-Module Contrastive v2 architecture reaches $91.72 \pm 0.22\%$ F1 on FUNSD \texttt{base} ($+1.50\%$ over $90.22 \pm 0.57\%$), $93.05 \pm 0.19\%$ F1 on FUNSD \texttt{large} ($+1.49\%$ over $91.56 \pm 0.41\%$ and $+0.45\%$ over 3-module), $97.01 \pm 0.22\%$ F1 on CORD \texttt{base} ($+0.74\%$ over $96.27 \pm 0.20\%$, cutting \texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN} confusion by $32\%$ and lifting $7+$ token spans from $69.05\%$ to $100.0\%$), and $97.29 \pm 0.07\%$ F1 on CORD \texttt{large} ($+0.35\%$ over $96.94 \pm 0.45\%$ with $6.4\times$ lower variance; $97.49 \pm 0.25\%$ with 3-module).
+    \item \textbf{Multi-Seed Evaluation and Diagnostic Analysis:}
+    Evaluated across three random seeds ($\{42, 123, 1993\}$) on 2x NVIDIA A100 GPUs (80 GB VRAM each) on FUNSD and CORD, my full 4-module architecture achieves $91.72 \pm 0.22\%$ F1 on FUNSD \texttt{base} ($+1.50\%$ over $90.22 \pm 0.57\%$), $93.05 \pm 0.19\%$ F1 on FUNSD \texttt{large} ($+1.49\%$ over $91.56 \pm 0.41\%$), $97.01 \pm 0.22\%$ F1 on CORD \texttt{base} ($+0.74\%$ over $96.27 \pm 0.20\%$, cutting \texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN} confusion by $32\%$ and lifting $7+$ token entities from $69.05\%$ to $100.0\%$), and $97.29 \pm 0.07\%$ F1 on CORD \texttt{large} ($+0.35\%$ over $96.94 \pm 0.45\%$ with $6.4\times$ lower variance; $97.49 \pm 0.25\%$ w/o $\mathcal{L}_{\text{cont}}$).
 \end{enumerate}
 
 \section{Thesis Structure}
@@ -105,7 +104,7 @@ The main contributions of my graduation thesis are summarized as follows:
 The remainder of this thesis is organized as follows:
 \begin{itemize}
     \item \textbf{Chapter~\ref{chap:related_works}:} Reviews multimodal document representation, 2D spatial-aware attention, the LayoutLM architecture family, and related structural and contrastive tuning methods.
-    \item \textbf{Chapter~\ref{chap:methodology}:} Details the mathematical formulation and architectural design of HPE, SCM, Intra-Line Boundary Loss, and upgraded Cross-Modal Contrastive Loss (Contrastive v2).
-    \item \textbf{Chapter~\ref{chap:live experiments}:} Presents the experimental protocols, Contrastive v2 screening and multi-seed benchmark results, leave-one-out ablations, confusion matrix and accuracy-across-sequence-task diagnostics, expanded 3-seed hyperparameter sensitivity sweeps, sample efficiency, span-length analysis, and latency/VRAM profiling.
-    \item \textbf{Chapter~\ref{chap:conclusion}:} Summarizes the thesis findings, analyzes current limitations, and proposes future research directions.
+    \item \textbf{Chapter~\ref{chap:methodology}:} Details the mathematical formulation and architectural design of HPE, SCM, Intra-Line Boundary Loss, and Cross-Modal Contrastive Loss.
+    \item \textbf{Chapter~\ref{chap:live experiments}:} Presents the experimental setup, multi-seed benchmark results, ablation studies, confusion matrix and sequence accuracy analysis, error breakdown, hyperparameter sensitivity, sample efficiency, and span-length analysis.
+    \item \textbf{Conclusion:} Summarizes the thesis findings, analyzes current limitations, and proposes future research directions.
 \end{itemize}

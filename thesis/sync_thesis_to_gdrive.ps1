@@ -69,7 +69,7 @@ function Build-OverleafZipAndExtracted {
         $langRoot = (Resolve-Path $LangDir).Path
         Get-ChildItem -Path $langRoot -Recurse -File | ForEach-Object {
             $ext = $_.Extension.ToLower()
-            if ($_.Name.ToLower() -eq "main.pdf") { return }
+            if ($_.Name.ToLower() -in @("main.pdf", "abstract_standalone.tex", "abstract_standalone.pdf")) { return }
             if (($excludeExts -contains $ext) -and ($ext -ne ".pdf")) { return }
             $relPath = $_.FullName.Substring($langRoot.Length).TrimStart('\', '/') -replace '\\', '/'
             $entry = $archive.CreateEntry($relPath, [System.IO.Compression.CompressionLevel]::Optimal)

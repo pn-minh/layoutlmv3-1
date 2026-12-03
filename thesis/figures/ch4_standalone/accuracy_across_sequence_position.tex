@@ -1,0 +1,139 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{calc,arrows.meta,positioning}
+\begin{document}
+\begin{tikzpicture}[x=1cm, y=1cm]
+  \begin{scope}[shift={(0.00, 0)}]
+    \node[font=\footnotesize\bfseries] at (3.0, 4.65) {(a) FUNSD - Positional Sequence Accuracy};
+    \draw[black!14, dashed] (0, 0.000) -- (6.0, 0.000);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 0.000) {80\%};
+    \draw[black!14, dashed] (0, 0.820) -- (6.0, 0.820);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 0.820) {82\%};
+    \draw[black!14, dashed] (0, 1.640) -- (6.0, 1.640);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 1.640) {84\%};
+    \draw[black!14, dashed] (0, 2.460) -- (6.0, 2.460);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 2.460) {86\%};
+    \draw[black!14, dashed] (0, 3.280) -- (6.0, 3.280);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 3.280) {88\%};
+    \draw[black!14, dashed] (0, 4.100) -- (6.0, 4.100);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 4.100) {90\%};
+    \draw[black!45] (0.65, 0) -- (0.65, -0.08);
+    \node[anchor=north, font=\tiny, text=black!80] at (0.65, -0.10) {Q1 (0-25\%)};
+    \draw[black!45] (2.20, 0) -- (2.20, -0.08);
+    \node[anchor=north, font=\tiny, text=black!80] at (2.20, -0.10) {Q2 (25-50\%)};
+    \draw[black!45] (3.75, 0) -- (3.75, -0.08);
+    \node[anchor=north, font=\tiny, text=black!80] at (3.75, -0.10) {Q3 (50-75\%)};
+    \draw[black!45] (5.30, 0) -- (5.30, -0.08);
+    \node[anchor=north, font=\tiny, text=black!80] at (5.30, -0.10) {Q4 (75-100\%)};
+    \draw[black!75, line width=0.65pt, ->] (0, 0) -- (6.2, 0);
+    \draw[black!75, line width=0.65pt, ->] (0, 0) -- (0, 4.35);
+    \node[rotate=90, anchor=south, font=\scriptsize\bfseries, text=black!75] at (-0.82, 2.15) {Token Accuracy (\%)};
+    \draw[gray!75!black, dashed, line width=1.0pt] (0.650, 2.435) -- (2.200, 0.533) -- (3.750, 0.902) -- (5.300, 2.501);
+    \fill[gray!75!black] (0.594, 2.379) rectangle (0.706, 2.492);
+    \fill[gray!75!black] (2.144, 0.477) rectangle (2.256, 0.589);
+    \fill[gray!75!black] (3.694, 0.846) rectangle (3.806, 0.958);
+    \fill[gray!75!black] (5.244, 2.445) rectangle (5.356, 2.557);
+    \draw[blue!75!black, densely dashdotted, line width=1.0pt] (0.650, 2.157) -- (2.200, 0.738) -- (3.750, 0.902) -- (5.300, 2.665);
+    \fill[blue!75!black] (0.594, 2.100) rectangle (0.706, 2.213);
+    \fill[blue!75!black] (2.144, 0.682) rectangle (2.256, 0.794);
+    \fill[blue!75!black] (3.694, 0.846) rectangle (3.806, 0.958);
+    \fill[blue!75!black] (5.244, 2.609) rectangle (5.356, 2.721);
+    \draw[teal!75!green!80!black, solid, line width=1.35pt] (0.650, 2.021) -- (2.200, 0.599) -- (3.750, 1.201) -- (5.300, 2.362);
+    \fill[teal!75!green!80!black] (0.650, 2.021) circle (1.8pt);
+    \fill[teal!75!green!80!black] (2.200, 0.599) circle (1.8pt);
+    \fill[teal!75!green!80!black] (3.750, 1.201) circle (1.8pt);
+    \fill[teal!75!green!80!black] (5.300, 2.362) circle (1.8pt);
+    \draw[orange!85!black, dotted, line width=1.0pt] (0.650, 3.067) -- (2.200, 1.451) -- (3.750, 1.287) -- (5.300, 3.083);
+    \fill[orange!85!black] (0.594, 3.011) rectangle (0.706, 3.123);
+    \fill[orange!85!black] (2.144, 1.395) rectangle (2.256, 1.508);
+    \fill[orange!85!black] (3.694, 1.231) rectangle (3.806, 1.344);
+    \fill[orange!85!black] (5.244, 3.027) rectangle (5.356, 3.139);
+    \draw[violet!80!black, densely dashed, line width=1.0pt] (0.650, 2.866) -- (2.200, 1.119) -- (3.750, 0.709) -- (5.300, 3.128);
+    \fill[violet!80!black] (0.594, 2.810) rectangle (0.706, 2.922);
+    \fill[violet!80!black] (2.144, 1.063) rectangle (2.256, 1.176);
+    \fill[violet!80!black] (3.694, 0.653) rectangle (3.806, 0.766);
+    \fill[violet!80!black] (5.244, 3.072) rectangle (5.356, 3.185);
+    \draw[green!55!black, solid, line width=1.35pt] (0.650, 3.186) -- (2.200, 1.283) -- (3.750, 0.914) -- (5.300, 2.218);
+    \fill[green!55!black] (0.650, 3.186) circle (1.8pt);
+    \fill[green!55!black] (2.200, 1.283) circle (1.8pt);
+    \fill[green!55!black] (3.750, 0.914) circle (1.8pt);
+    \fill[green!55!black] (5.300, 2.218) circle (1.8pt);
+  \end{scope}
+  \begin{scope}[shift={(8.20, 0)}]
+    \node[font=\footnotesize\bfseries] at (3.0, 4.65) {(b) CORD - Positional Sequence Accuracy};
+    \draw[black!14, dashed] (0, 0.000) -- (6.0, 0.000);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 0.000) {95\%};
+    \draw[black!14, dashed] (0, 0.911) -- (6.0, 0.911);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 0.911) {96\%};
+    \draw[black!14, dashed] (0, 1.822) -- (6.0, 1.822);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 1.822) {97\%};
+    \draw[black!14, dashed] (0, 2.733) -- (6.0, 2.733);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 2.733) {98\%};
+    \draw[black!14, dashed] (0, 3.644) -- (6.0, 3.644);
+    \node[anchor=east, font=\scriptsize, text=black!70] at (-0.10, 3.644) {99\%};
+    \draw[black!45] (0.65, 0) -- (0.65, -0.08);
+    \node[anchor=north, font=\tiny, text=black!80] at (0.65, -0.10) {Q1 (0-25\%)};
+    \draw[black!45] (2.20, 0) -- (2.20, -0.08);
+    \node[anchor=north, font=\tiny, text=black!80] at (2.20, -0.10) {Q2 (25-50\%)};
+    \draw[black!45] (3.75, 0) -- (3.75, -0.08);
+    \node[anchor=north, font=\tiny, text=black!80] at (3.75, -0.10) {Q3 (50-75\%)};
+    \draw[black!45] (5.30, 0) -- (5.30, -0.08);
+    \node[anchor=north, font=\tiny, text=black!80] at (5.30, -0.10) {Q4 (75-100\%)};
+    \draw[black!75, line width=0.65pt, ->] (0, 0) -- (6.2, 0);
+    \draw[black!75, line width=0.65pt, ->] (0, 0) -- (0, 4.35);
+    \node[rotate=90, anchor=south, font=\scriptsize\bfseries, text=black!75] at (-0.82, 2.15) {Token Accuracy (\%)};
+    \draw[gray!75!black, dashed, line width=1.0pt] (0.650, 1.968) -- (2.200, 0.938) -- (3.750, 2.433) -- (5.300, 0.929);
+    \fill[gray!75!black] (0.594, 1.912) rectangle (0.706, 2.024);
+    \fill[gray!75!black] (2.144, 0.882) rectangle (2.256, 0.995);
+    \fill[gray!75!black] (3.694, 2.376) rectangle (3.806, 2.489);
+    \fill[gray!75!black] (5.244, 0.873) rectangle (5.356, 0.986);
+    \draw[blue!75!black, densely dashdotted, line width=1.0pt] (0.650, 2.360) -- (2.200, 0.993) -- (3.750, 2.888) -- (5.300, 1.421);
+    \fill[blue!75!black] (0.594, 2.304) rectangle (0.706, 2.416);
+    \fill[blue!75!black] (2.144, 0.937) rectangle (2.256, 1.049);
+    \fill[blue!75!black] (3.694, 2.832) rectangle (3.806, 2.944);
+    \fill[blue!75!black] (5.244, 1.365) rectangle (5.356, 1.478);
+    \draw[teal!75!green!80!black, solid, line width=1.35pt] (0.650, 3.089) -- (2.200, 1.148) -- (3.750, 3.298) -- (5.300, 1.039);
+    \fill[teal!75!green!80!black] (0.650, 3.089) circle (1.8pt);
+    \fill[teal!75!green!80!black] (2.200, 1.148) circle (1.8pt);
+    \fill[teal!75!green!80!black] (3.750, 3.298) circle (1.8pt);
+    \fill[teal!75!green!80!black] (5.300, 1.039) circle (1.8pt);
+    \draw[orange!85!black, dotted, line width=1.0pt] (0.650, 3.189) -- (2.200, 1.512) -- (3.750, 3.398) -- (5.300, 1.257);
+    \fill[orange!85!black] (0.594, 3.133) rectangle (0.706, 3.245);
+    \fill[orange!85!black] (2.144, 1.456) rectangle (2.256, 1.569);
+    \fill[orange!85!black] (3.694, 3.342) rectangle (3.806, 3.455);
+    \fill[orange!85!black] (5.244, 1.201) rectangle (5.356, 1.314);
+    \draw[violet!80!black, densely dashed, line width=1.0pt] (0.650, 3.335) -- (2.200, 1.986) -- (3.750, 3.644) -- (5.300, 1.421);
+    \fill[violet!80!black] (0.594, 3.278) rectangle (0.706, 3.391);
+    \fill[violet!80!black] (2.144, 1.930) rectangle (2.256, 2.042);
+    \fill[violet!80!black] (3.694, 3.588) rectangle (3.806, 3.701);
+    \fill[violet!80!black] (5.244, 1.365) rectangle (5.356, 1.478);
+    \draw[green!55!black, solid, line width=1.35pt] (0.650, 3.189) -- (2.200, 1.877) -- (3.750, 3.699) -- (5.300, 0.547);
+    \fill[green!55!black] (0.650, 3.189) circle (1.8pt);
+    \fill[green!55!black] (2.200, 1.877) circle (1.8pt);
+    \fill[green!55!black] (3.750, 3.699) circle (1.8pt);
+    \fill[green!55!black] (5.300, 0.547) circle (1.8pt);
+  \end{scope}
+  \begin{scope}[shift={(0.6, -0.95)}]
+    \draw[gray!75!black, dashed, line width=1.2pt] (0.00, 0.00) -- (0.55, 0.00);
+    \fill[gray!75!black] (0.220, -0.055) rectangle (0.330, 0.055);
+    \node[anchor=west, font=\scriptsize] at (0.62, 0.00) {Baseline (\texttt{base})};
+    \draw[blue!75!black, densely dashdotted, line width=1.2pt] (4.75, 0.00) -- (5.30, 0.00);
+    \fill[blue!75!black] (4.970, -0.055) rectangle (5.080, 0.055);
+    \node[anchor=west, font=\scriptsize] at (5.37, 0.00) {w/o Contrastive (\texttt{base})};
+    \draw[teal!75!green!80!black, solid, line width=1.2pt] (9.50, 0.00) -- (10.05, 0.00);
+    \fill[teal!75!green!80!black] (9.775, 0.00) circle (1.8pt);
+    \node[anchor=west, font=\scriptsize] at (10.12, 0.00) {\textbf{Full Model (\texttt{base})}};
+    \draw[orange!85!black, dotted, line width=1.2pt] (0.00, -0.42) -- (0.55, -0.42);
+    \fill[orange!85!black] (0.220, -0.475) rectangle (0.330, -0.365);
+    \node[anchor=west, font=\scriptsize] at (0.62, -0.42) {Baseline (\texttt{large})};
+    \draw[violet!80!black, densely dashed, line width=1.2pt] (4.75, -0.42) -- (5.30, -0.42);
+    \fill[violet!80!black] (4.970, -0.475) rectangle (5.080, -0.365);
+    \node[anchor=west, font=\scriptsize] at (5.37, -0.42) {w/o Contrastive (\texttt{large})};
+    \draw[green!55!black, solid, line width=1.2pt] (9.50, -0.42) -- (10.05, -0.42);
+    \fill[green!55!black] (9.775, -0.42) circle (1.8pt);
+    \node[anchor=west, font=\scriptsize] at (10.12, -0.42) {\textbf{Full Model (\texttt{large})}};
+  \end{scope}
+\end{tikzpicture}
+\end{document}

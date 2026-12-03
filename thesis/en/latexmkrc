@@ -1,1 +1,7 @@
-$max_repeat = 2;
+# Ultra-fast Overleaf XeLaTeX build configuration:
+# Generates .xdv only on intermediate passes and invokes xdvipdfmx once on the final pass.
+$pdf_mode = 5;
+$dvi_mode = 0;
+$postscript_mode = 0;
+$xelatex = 'xelatex -no-pdf -synctex=1 -interaction=nonstopmode -file-line-error %O %S';
+$xdvipdfmx = 'xdvipdfmx -q -E -o %D %O %S';
