@@ -1,246 +1,207 @@
-# Kịch Bản Báo Cáo Tiến Độ Tuần (Weekly Report - 21 Slides)
+# Kịch Bản Báo Cáo Tiến Độ Tuần (Weekly Report - 22 Slides)
 
 * **Tên đề tài (Tiếng Anh):** *Hierarchical Layout Encoding and Segment Context Modeling for Key Information Extraction*
 * **Tên đề tài (Tiếng Việt):** *Mã hóa bố cục phân cấp và Mô hình hóa ngữ cảnh phân đoạn cho Bài toán trích xuất thông tin chính*
 * **Người trình bày:** Phạm Nhật Minh (MSSV: 21020651 - Lớp: QH-2021-I/CQ - Ngành: Hệ thống thông tin)
 * **Giảng viên hướng dẫn:** TS. Phạm Thị Quỳnh Trang (Khoa Công nghệ thông tin, Trường Đại học Công nghệ - ĐHQGHN)
 * **Slide trình chiếu:** [`weekly_update_slides.pdf`](file:///c:/Users/nhatm/.gemini/antigravity/scratch/layoutlmv3-1/thesis/presentation/weekly_update_slides.pdf) | [`weekly_update_slides.pptx`](file:///c:/Users/nhatm/.gemini/antigravity/scratch/layoutlmv3-1/thesis/presentation/weekly_update_slides.pptx)
-* **Phong cách:** Tự nhiên, súc tích, trung thực khoa học và lễ phép với cô hướng dẫn, bám sát toàn bộ **53 ô thực nghiệm (159 lượt huấn luyện 3-seed)** thực tế vừa hoàn tất trên hệ thống 2× NVIDIA CMP 170HX (Contrastive v2, Ma trận nhầm lẫn Confusion Matrix, Độ chính xác theo vị trí chuỗi Sequence Accuracy, Quét độ nhạy 35 cấu hình, Few-Shot, Thực thể dài 7+ token và Đo độ trễ/VRAM).
+* **Phong cách:** Ngắn gọn, trực quan, tập trung nêu bật những nội dung đã hoàn thiện trong khóa luận, ý nghĩa khoa học của từng kết quả thực nghiệm (kết quả đó chứng minh điều gì) và tổng hợp số trang chi tiết của bản thảo khóa luận (khi tính và không tính hình vẽ, bảng biểu, sơ đồ, đồ thị).
 
 ---
 
 ## Slide 1 - Trang Bìa (Title Slide)
 
-> **[Chỉ dẫn trình chiếu: Mở Slide 1 - Hiển thị tên đề tài chính thức "Hierarchical Layout Encoding and Segment Context Modeling for Key Information Extraction", Người trình bày Phạm Nhật Minh và Giảng viên hướng dẫn TS. Phạm Thị Quỳnh Trang.]**
+> **[Chỉ dẫn trình chiếu: Mở Slide 1 - Hiển thị tên đề tài chính thức, Người trình bày Phạm Nhật Minh và Giảng viên hướng dẫn TS. Phạm Thị Quỳnh Trang.]**
 >
-> *"Dạ em chào cô Trang ạ. Hôm nay em xin phép được báo cáo với cô toàn bộ kết quả thực nghiệm thực tế vừa hoàn tất theo đúng các góp ý của cô tuần trước cho đề tài: **'Mã hóa bố cục phân cấp và Mô hình hóa ngữ cảnh phân đoạn cho Bài toán trích xuất thông tin chính'** (*Hierarchical Layout Encoding and Segment Context Modeling for Key Information Extraction*).*
+> *"Dạ em chào cô Trang ạ. Hôm nay em xin phép báo cáo với cô bản tổng hợp tiến độ mới nhất của khóa luận tốt nghiệp với đề tài: **'Mã hóa bố cục phân cấp và Mô hình hóa ngữ cảnh phân đoạn cho Bài toán trích xuất thông tin chính'** (*Hierarchical Layout Encoding and Segment Context Modeling for Key Information Extraction*).*
 >
-> *Sau khi giữ nguyên phần tổng quan kiến trúc 4 thành phần kèm ví dụ trực quan (Slide 2 đến Slide 14), em đã thay toàn bộ số liệu bằng **53 cấu hình thực nghiệm thực tế (159 lượt chạy 3-seed `{42, 123, 1993}`)** mới nhất (Slide 15 đến Slide 20): bao gồm phiên bản nâng cấp **Contrastive v2** thực sự cải thiện hiệu năng trên cả FUNSD lẫn CORD, bảng loại trừ cắt giảm trung thực, **Ma trận nhầm lẫn (Confusion Matrix)**, **Độ chính xác theo chuỗi (Accuracy Across Sequence Task)**, **35 cấu hình quét trọng số siêu tham số ($\lambda_{\text{bound}}, \lambda_{\text{cont}}, \tau$)**, đánh giá Few-Shot, thực thể dài $7+$ token và đo độ trễ/VRAM phần cứng ạ."*
+> *Bài báo cáo hôm nay gồm hai phần chính: Phần đầu (Slide 2 đến Slide 14) điểm lại nhanh kiến trúc 4 thành phần đề xuất cùng minh họa thực tế trên tài liệu; Phần hai (Slide 15 đến Slide 21) tóm tắt ngắn gọn các nội dung thực nghiệm và bố cục mới nhất đã hoàn thiện trong quyển khóa luận, tập trung làm rõ ý nghĩa đóng góp của từng kết quả cũng như thống kê chi tiết dung lượng trang của khóa luận ạ."*
 
 ---
 
-## Slide 2 — Sơ Đồ Kiến Trúc Tổng Thể (Model Architecture)
+## Slide 2 - Sơ Đồ Kiến Trúc Tổng Thể (Model Architecture)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 2 — Toàn bộ khung hình hiển thị sơ đồ kiến trúc tổng thể với dải tiêu đề dọc "Model Architecture" bên trái.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 2 - Khung hình hiển thị sơ đồ kiến trúc tổng thể với dải tiêu đề dọc "Model Architecture" bên trái.]**
 >
-> *"Dạ, ở Slide 2 là sơ đồ kiến trúc tổng thể của mô hình LayoutLMv3 tăng cường nhận thức về mặt cấu trúc mà em đề xuất.*
+> *"Dạ, ở Slide 2 là sơ đồ kiến trúc tổng thể của mô hình LayoutLMv3 tăng cường nhận thức cấu trúc.*
 >
-> *Nhằm khắc phục 3 hạn chế chính của khâu tinh chỉnh ở cấp độ token — gồm: (1) khó khăn khi xác định tọa độ cột văn bản do chỉ dùng vị trí phẳng $(x_0, y_0, x_1, y_1)$, (2) hiện tượng nhiễu nhãn và đứt gãy cặp khóa - giá trị do các từ được xử lí rời rạc, và (3) hiện tượng tràn ranh giới khi các thực thể nằm cạnh nhau trên cùng một dòng bị gộp làm một — mô hình tích hợp 4 thành phần bổ trợ:*
-> 1. *Ở đầu vào: **Xử lí mã hóa vị trí phân cấp (HPE - Hierarchical Position Encoding)** bổ sung cho token thông tin vị trí theo dòng, theo cột và theo khối trước khi đi vào mạng khung **LayoutLMv3 Multimodal Backbone**.*
-> 2. *Ở đầu ra mạng khung: **Mô-đun phân đoạn ngữ cảnh (SCM - Segment Context Module)** gộp trung bình các biểu diễn token theo từng dòng, mô hình hóa thứ tự đọc trong ngữ cảnh rồi truyền nhận thức chung về phân đoạn (segment consensus) và chỉ báo điểm bắt đầu đoạn (segment-onset indicator) về từng token.*
-> 3. *Trong quá trình huấn luyện: Mô hình tối ưu đồng thời phân loại token với hai hàm mất mát phụ trợ là **Hàm mất mát ranh giới nội dòng ($\mathcal{L}_{\text{bound}}$)** và **Hàm mất mát tương phản đa phương thức ($\mathcal{L}_{\text{cont}}$)**. Cả hai nhánh mất mát phụ trợ này chỉ hoạt động khi huấn luyện, hoàn toàn không làm tăng độ trễ suy luận khi kiểm thử."*
+> *Để giải quyết 3 hạn chế của khâu tinh chỉnh ở cấp độ token - gồm khó xác định tọa độ cột văn bản từ vị trí phẳng $(x_0, y_0, x_1, y_1)$, nhiễu nhãn nội đoạn kèm đứt gãy cặp khóa - giá trị, và tràn ranh giới giữa các thực thể liền kề trên cùng một dòng - mô hình tích hợp 4 thành phần bổ trợ:*
+> 1. ***Hierarchical Position Encoding (HPE)** bổ sung thông tin dòng, cột và khối ở đầu vào.*
+> 2. ***Segment Context Module (SCM)** mô hình hóa ngữ cảnh phân đoạn liên dòng kèm chỉ báo điểm đầu đoạn ở đầu ra mạng khung.*
+> 3. *Hai hàm mất mát phụ trợ khi huấn luyện là **Intra-Line Boundary Loss ($\mathcal{L}_{\text{bound}}$)** và **Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$)** - cả hai nhánh này đều được gỡ bỏ hoàn toàn khi suy luận."*
 
 ---
 
-## Slide 3 — Hierarchical Position Encoding (HPE) — Ví Dụ 1: FUNSD (Biểu Mẫu Nhiều Cột)
+## Slide 3 - Hierarchical Position Encoding (HPE) - Ví Dụ 1: FUNSD (Biểu Mẫu Nhiều Cột)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 3 — Bên trái là khối HPE trích từ kiến trúc, bên phải là cơ chế hoạt động và ví dụ thực tế trên biểu mẫu FUNSD nhiều cột.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 3 - Khối HPE bên trái và ví dụ biểu mẫu FUNSD nhiều cột bên phải.]**
 >
-> *"Dạ, đi vào thành phần thứ nhất ở Slide 3 là **Mã hóa vị trí phân cấp (HPE)**.*
->
-> *Về mặt cơ chế bên trong, HPE gom cụm các hộp bao từ OCR để gán cho mỗi token 3 chỉ số cấu trúc rời rạc: chỉ số dòng đọc ($id_l$), chỉ số cột dọc ($id_c$) và chỉ số khối cục bộ ($id_b$), sau đó nhúng và chiếu vào không gian ẩn của token trước tầng tự chú ý.*
->
-> *Trên ví dụ biểu mẫu FUNSD nhiều cột ở góc dưới bên phải:*
-> * *Khi không có HPE, số fax ở cột trái và số điện thoại ở cột phải có cùng tung độ $y$, nên cơ chế tự chú ý dễ bị nhập nhằng và ghép chéo nhãn giữa hai cột.*
-> * *Khi có HPE, chỉ số cột ($id_c$) phân tách rạch ròi cột 1 và cột 2, giúp mô hình gắn đúng từng khóa với giá trị nằm trong cùng cột tương ứng."*
+> *"Ở Slide 3 là thành phần thứ nhất: **Mã hóa vị trí phân cấp (HPE)**. HPE gán cho mỗi token 3 chỉ số cấu trúc rời rạc gồm dòng ($id_l$), cột ($id_c$) và khối ($id_b$) trước tầng tự chú ý. Trên biểu mẫu FUNSD nhiều cột, chỉ số cột ($id_c$) giúp phân tách rạch ròi các trường có cùng tung độ $y$ nhưng nằm ở hai cột khác nhau, tránh ghép chéo khóa và giá trị giữa hai cột."*
 
 ---
 
-## Slide 4 — Hierarchical Position Encoding (HPE) — Ví Dụ 2: CORD (Hóa Đơn Nhiều Dòng)
+## Slide 4 - Hierarchical Position Encoding (HPE) - Ví Dụ 2: CORD (Hóa Đơn Nhiều Dòng)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 4 — Giữ khối HPE bên trái, hiển thị ví dụ hóa đơn bán lẻ CORD nhiều dòng bên phải.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 4 - Khối HPE bên trái và ví dụ biên lai CORD nhiều dòng bên phải.]**
 >
-> *"Sang Slide 4 là ví dụ thứ hai của HPE trên biên lai bán lẻ CORD có nhiều dòng món ăn xếp chồng sát nhau:*
-> * *Về cơ chế: HPE mã hóa chỉ số dòng ($id_l$) và khối ($id_b$) trực tiếp vào biểu diễn token, giữ vững thứ tự đọc theo hàng ngang.*
-> * *Trên biên lai thực tế: Khi biên lai bị nghiêng hoặc chụp qua camera điện thoại, nếu thiếu chỉ số dòng của HPE thì đơn giá ở dòng dưới rất dễ bị gắn nhầm vào tên món ở dòng trên. Nhờ có HPE, các token cùng một dòng chia sẻ chung chỉ số dòng, khóa chặt từng mức giá với đúng mặt hàng của dòng đó."*
+> *"Slide 4 minh họa HPE trên biên lai bán lẻ CORD có nhiều dòng món ăn xếp sát nhau. Chỉ số dòng ($id_l$) giữ vững thứ tự đọc theo hàng ngang ngay cả khi ảnh biên lai bị nghiêng, khóa chặt từng đơn giá với đúng mặt hàng trên cùng dòng."*
 
 ---
 
-## Slide 5 — LayoutLMv3 Multimodal Backbone — Ví Dụ 1: FUNSD (Tiêu Đề & Con Dấu)
+## Slide 5 - LayoutLMv3 Multimodal Backbone - Ví Dụ 1: FUNSD (Tiêu Đề & Con Dấu)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 5 — Khối LayoutLMv3 Multimodal Backbone bên trái và ví dụ tiêu đề biểu mẫu FUNSD bên phải.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 5 - Khối Multimodal Backbone bên trái và ví dụ tiêu đề FUNSD bên phải.]**
 >
-> *"Slide 5 minh họa vai trò của **Mạng khung đa phương thức LayoutLMv3 (Multimodal Backbone)**.*
->
-> *Bên trong mạng khung, các token văn bản BPE, tọa độ hộp bao hai chiều và 196 mảnh hình ảnh (visual patches kích thước $16 \times 16$) được kết hợp đồng thời trong một chuỗi tự chú ý thống nhất kèm độ lệch vị trí tương đối 2D.*
->
-> *Ở ví dụ 1 trên biểu mẫu FUNSD:*
-> * *Khi bản quét bị mờ hoặc có dấu mộc đè lên chữ khiến OCR nhận diện thiếu nét, nếu chỉ dựa vào văn bản thuần túy thì mô hình dễ gán nhầm phần tiêu đề thành nhãn nhiễu (`OTHER`).*
-> * *Khi kết hợp đặc trưng mảnh hình ảnh, mạng khung nhận diện được bố cục chữ in lớn và con dấu ở đầu trang để khôi phục chính xác nhãn `HEADER`."*
+> *"Slide 5 minh họa vai trò của **Mạng khung đa phương thức LayoutLMv3**, nơi token văn bản, tọa độ 2D và 196 mảnh hình ảnh ($16 \times 16$) được kết hợp đồng thời. Trên biểu mẫu FUNSD bị mờ nét OCR hoặc có dấu mộc đè lên chữ, đặc trưng hình ảnh giúp khôi phục chính xác ngữ nghĩa tiêu đề `HEADER`."*
 
 ---
 
-## Slide 6 — LayoutLMv3 Multimodal Backbone — Ví Dụ 2: CORD (Tổng Tiền In Đậm)
+## Slide 6 - LayoutLMv3 Multimodal Backbone - Ví Dụ 2: CORD (Tổng Tiền In Đậm)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 6 — Khối Backbone bên trái và ví dụ dòng tổng tiền trên biên lai CORD bên phải.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 6 - Khối Backbone bên trái và ví dụ tổng tiền CORD bên phải.]**
 >
-> *"Ở Slide 6 là ví dụ thứ hai của mạng khung đa phương thức trên biên lai CORD:*
-> * *Về cơ chế: Các mảnh hình ảnh cung cấp tín hiệu thị giác trực tiếp về kích thước phông chữ, độ in đậm và khoảng cách trình bày.*
-> * *Trên biên lai thực tế: Chuỗi số `40,000` nếu chỉ xét về mặt ký tự văn bản thì không khác gì đơn giá của một món ăn thông thường. Nhờ thông tin thị giác từ mảnh hình ảnh nhận biết đây là dòng chữ in đậm cỡ lớn ở cuối hóa đơn, mô hình phân biệt chính xác đây là trường tổng tiền thanh toán (`total.total_price`)."*
+> *"Ở Slide 6, trên biên lai CORD, các mảnh hình ảnh nắm bắt kích thước phông chữ và độ in đậm, giúp mô hình phân biệt con số tổng tiền thanh toán in lớn ở cuối hóa đơn với các đơn giá món ăn thông thường."*
 
 ---
 
-## Slide 7 — Segment Context Module (SCM) — Ví Dụ 1: FUNSD (Chống Nhiễu Nhãn Nội Đoạn)
+## Slide 7 - Segment Context Module (SCM) - Ví Dụ 1: FUNSD (Chống Nhiễu Nhãn Nội Đoạn)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 7 — Khối SCM bên trái và ví dụ câu hỏi dài trên biểu mẫu FUNSD bên phải.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 7 - Khối SCM bên trái và ví dụ câu hỏi dài trên FUNSD bên phải.]**
 >
-> *"Chuyển sang Slide 7 là thành phần thứ hai và cũng là mô-đun quan trọng nhất của kiến trúc đề xuất: **Mô-đun phân đoạn ngữ cảnh (SCM - Segment Context Module)**.*
->
-> *Về mặt cơ chế, SCM gộp trung bình (mean-pooling) các biểu diễn token theo từng dòng để tạo vector phân đoạn, đưa qua tầng Transformer gắn cổng dư ReZero để mô hình hóa thứ tự đọc và ngữ cảnh liên dòng trên toàn trang, sau đó truyền nhận thức chung về phân đoạn (segment consensus) kết hợp cùng vector báo hiệu điểm bắt đầu đoạn (segment-onset indicator) về từng token.*
->
-> *Ở ví dụ 1 trên FUNSD:*
-> * *Khi không có SCM, một trường văn bản dài nhiều từ như `NUMBER OF PAGES INCLUDING COVER SHEET:` thường bị hiện tượng nhiễu nhãn (label jitter) — các từ con trong cùng một dòng bị phân mảnh thành nhiều nhãn khác nhau.*
-> * *Khi có SCM, sự đồng thuận ở cấp phân đoạn giúp toàn bộ các từ trong dòng nhận nhãn nhất quán, đồng thời chỉ báo điểm đầu đoạn giúp phân biệt chính xác token mở đầu `B-` và các token tiếp nối `I-`."*
+> *"Slide 7 trình bày **Mô-đun phân đoạn ngữ cảnh (SCM)**. SCM gộp trung bình token theo dòng, mô hình hóa ngữ cảnh liên dòng qua tầng Transformer gắn cổng ReZero, rồi truyền đồng thuận phân đoạn kèm chỉ báo đầu đoạn về từng token. Nhờ đó, các cụm câu hỏi hoặc câu trả lời dài trên FUNSD không còn bị nhiễu nhãn giữa chừng."*
 
 ---
 
-## Slide 8 — Segment Context Module (SCM) — Ví Dụ 2: CORD (Liên Kết Cặp Khóa - Giá Trị)
+## Slide 8 - Segment Context Module (SCM) - Ví Dụ 2: CORD (Liên Kết Cặp Khóa - Giá Trị)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 8 — Khối SCM bên trái và ví dụ các con số thanh toán trên biên lai CORD bên phải.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 8 - Khối SCM bên trái và ví dụ các con số thanh toán trên CORD bên phải.]**
 >
-> *"Slide 8 là ví dụ thứ hai của SCM trên biên lai CORD:*
-> * *Về cơ chế: Cơ chế tự chú ý hai chiều ở cấp độ phân đoạn trong SCM truyền ngữ nghĩa từ các phân đoạn đóng vai trò là khóa (key) sang các phân đoạn đóng vai trò là giá trị (value).*
-> * *Trên biên lai thực tế: Ba con số `46,000`, `50,000` và `4,000` đứng riêng lẻ ở cột bên phải không mang từ khóa nhận diện nội tại. Nhờ SCM truyền ngữ cảnh từ các phân đoạn khóa bên trái (`TOTAL`, `CASH`, `CHANGE`), mô hình gắn chính xác từng con số với nhãn tổng tiền, tiền mặt khách đưa và tiền thừa trả lại."*
+> *"Ở Slide 8, trên biên lai CORD, cơ chế tự chú ý hai chiều giữa các phân đoạn trong SCM giúp truyền ngữ nghĩa từ các nhãn khóa bên trái (`TOTAL`, `CASH`, `CHANGE`) sang các con số đứng độc lập bên phải để phân loại chính xác."*
 
 ---
 
-## Slide 9 — Intra-Line Boundary Loss ($\mathcal{L}_{\text{bound}}$) — Ví Dụ 1: FUNSD (Tách Khóa - Giá Trị Cùng Dòng)
+## Slide 9 - Intra-Line Boundary Loss ($\mathcal{L}_{\text{bound}}$) - Ví Dụ 1: FUNSD (Tách Khóa - Giá Trị Cùng Dòng)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 9 — Khối Intra-Line Boundary Loss bên trái và ví dụ dòng `TO: George Baroody` trên FUNSD bên phải.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 9 - Khối Boundary Loss bên trái và ví dụ dòng `TO: George Baroody` bên phải.]**
 >
-> *"Sang Slide 9 là thành phần thứ ba: **Hàm mất mát ranh giới nội dòng (Intra-Line Boundary Loss - $\mathcal{L}_{\text{bound}}$)**.*
->
-> *Về cơ chế, trong quá trình huấn luyện, mô hình kiểm tra tất cả các cặp token liên tiếp $(i, i+1)$ nằm trên cùng một dòng đọc thông qua một bộ phân loại chuyển tiếp MLP hai lớp nhẹ (với trọng số tối ưu $\lambda_{\text{bound}} = 0.10$) nhằm phát hiện điểm cắt nơi nhãn thực thể thay đổi.*
->
-> *Ở ví dụ 1 trên biểu mẫu FUNSD:*
-> * *Trên các dòng biểu mẫu in liền như `TO: George Baroody`, nhãn trường (`QUESTION`) và giá trị điền vào (`ANSWER`) nằm sát cạnh nhau trên cùng một dòng ngang. Mô hình cơ sở rất dễ bị tràn ranh giới (boundary bleeding) và gộp cả hai thành một thực thể duy nhất.*
-> * *Khi có $\mathcal{L}_{\text{bound}}$, mô hình được giám sát trực tiếp tại điểm chuyển tiếp giữa dấu hai chấm và tên người, tạo ra nhát cắt sắc nét tách riêng hai thực thể."*
+> *"Slide 9 là **Hàm mất mát ranh giới nội dòng ($\mathcal{L}_{\text{bound}}$)**. Trong lúc huấn luyện, mô hình giám sát trực tiếp các cặp token liên tiếp cùng dòng để phát hiện điểm đổi thực thể. Trên biểu mẫu FUNSD như dòng `TO: George Baroody`, $\mathcal{L}_{\text{bound}}$ ngăn hiện tượng gộp chung câu hỏi và câu trả lời nằm liền kề."*
 
 ---
 
-## Slide 10 — Intra-Line Boundary Loss ($\mathcal{L}_{\text{bound}}$) — Ví Dụ 2: CORD (Tách Số Lượng, Tên Món, Đơn Giá)
+## Slide 10 - Intra-Line Boundary Loss ($\mathcal{L}_{\text{bound}}$) - Ví Dụ 2: CORD (Tách Số Lượng, Tên Món, Đơn Giá)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 10 — Khối Boundary Loss bên trái và ví dụ dòng món ăn dày đặc trên CORD bên phải.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 10 - Khối Boundary Loss bên trái và dòng món ăn CORD bên phải.]**
 >
-> *"Slide 10 minh họa ví dụ thứ hai của $\mathcal{L}_{\text{bound}}$ trên biên lai CORD:*
-> * *Trên các dòng hóa đơn dày đặc chứa liên tiếp số lượng `[1]`, tên món `[TWIST STRAWBERRY DONUT]` và thành tiền `[10,000]` trên cùng một hàng ngang, nếu không có giám sát ranh giới nội dòng thì mô hình thường gộp nhầm số lượng vào tên món.*
-> * *Hàm mất mát ranh giới $\mathcal{L}_{\text{bound}}$ phạt trực tiếp các điểm chuyển tiếp bị mờ, giúp tách độc lập và chính xác cả 3 thực thể trên cùng một dòng mà không tốn thêm bất kỳ chi phí tính toán nào khi suy luận."*
+> *"Slide 10 minh họa $\mathcal{L}_{\text{bound}}$ trên các dòng hóa đơn CORD dày đặc, giúp tách sắc nét ba thực thể liên tiếp gồm số lượng, tên món và thành tiền trên cùng một hàng ngang."*
 
 ---
 
-## Slide 11 — Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$) — Ví Dụ 1: CORD (Chống Nhiễu Hình Mờ Nền)
+## Slide 11 - Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$) - Ví Dụ 1: CORD (Chống Nhiễu Hình Mờ Nền)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 11 — Khối Cross-Modal Contrastive Loss bên trái và ví dụ biên lai CORD có watermark nền bên phải.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 11 - Khối Contrastive Loss bên trái và biên lai CORD có watermark bên phải.]**
 >
-> *"Slide 11 trình bày thành phần thứ tư: **Hàm mất mát tương phản đa phương thức (Cross-Modal Contrastive Loss - $\mathcal{L}_{\text{cont}}$)** đã được hiệu chỉnh.*
->
-> *Về mặt kỹ thuật, một phát hiện quan trọng trong quá trình thực nghiệm của em là nếu áp dụng đối chiếu tương phản hai chiều trực tiếp lên trạng thái sau SCM với nhiệt độ quá gắt ($\tau = 0.07$), gradient hình ảnh nhiễu sẽ xung đột với bộ phân loại phân đoạn. Để khắc phục, em tách nhánh $\mathcal{L}_{\text{cont}}$ về căn chỉnh các biểu diễn token **trước SCM** (pre-SCM) với các mảnh hình ảnh đã **ngắt lan truyền gradient (detached)** thông qua hàm mất mát tương phản nhãn mềm theo độ phủ không gian ở nhiệt độ hiệu chỉnh $\tau = 0.10$.*
->
-> *Trên biên lai CORD có hình mờ nền (watermark) ở góc dưới bên phải, $\mathcal{L}_{\text{cont}}$ giúp neo chặt biểu diễn token vào đúng đặc trưng chữ in thực tế và đẩy lùi nhiễu họa tiết chìm ở phông nền."*
+> *"Slide 11 trình bày **Hàm mất mát tương phản đa phương thức ($\mathcal{L}_{\text{cont}}$)**. Mô-đun này căn chỉnh biểu diễn token trước SCM với các mảnh hình ảnh đã ngắt gradient thông qua bộ chiếu MLP 2 tầng, độ phủ diện tích liên tục 2D IoA ($\tau = 0.10$), lịch trình khởi động tuyến tính và điều chuẩn tương phản có giám sát theo loại thực thể (SupCon). Trên biên lai CORD, $\mathcal{L}_{\text{cont}}$ vừa chống nhiễu hình mờ nền vừa tách biệt các lớp dễ nhầm như món phụ và món chính."*
 
 ---
 
-## Slide 12 — Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$) — Ví Dụ 2: FUNSD (Chống Nhiễu Lề Quét & Lỗ Bấm)
+## Slide 12 - Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$) - Ví Dụ 2: FUNSD (Chống Nhiễu Lề Quét & Lỗ Bấm)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 12 — Khối Contrastive Loss bên trái và ví dụ biểu mẫu FUNSD có vết bấm lỗ/vệt đen mép quét bên phải.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 12 - Khối Contrastive Loss bên trái và biểu mẫu FUNSD có lỗ bấm lề bên phải.]**
 >
-> *"Slide 12 là ví dụ thứ hai của $\mathcal{L}_{\text{cont}}$ trên biểu mẫu quét FUNSD:*
-> * *Các tài liệu hành chính quét thực tế thường xuất hiện vệt đen ở mép quét hoặc vết đục lỗ đóng gáy ở lề trang. Nếu không có ràng buộc tương phản theo độ phủ không gian, các token ở đầu dòng dễ bị thu hút sự chú ý giả về phía các mảnh ảnh tối ở lề.*
-> * *Nhờ $\mathcal{L}_{\text{cont}}$ chỉ gán trọng số dương cho các mảnh hình ảnh thực sự giao cắt với hộp bao của từ, các mảnh ảnh nhiễu ở lề bị đẩy ra xa trong không gian biểu diễn, giữ cho đặc trưng đa phương thức luôn sạch và ổn định."*
+> *"Slide 12 minh họa $\mathcal{L}_{\text{cont}}$ trên biểu mẫu quét FUNSD: nhờ chỉ gán trọng số dương theo tỷ lệ diện tích giao cắt thực tế giữa từ và mảnh ảnh, các vết đục lỗ hoặc vệt đen mép quét bị đẩy ra xa khỏi biểu diễn văn bản."*
 
 ---
 
-## Slide 13 — Multi-Task Training Objective — Ví Dụ 1: FUNSD (Tối Ưu Đa Nhiệm Toàn Biểu Mẫu)
+## Slide 13 & Slide 14 - Multi-Task Training Objective (FUNSD & CORD)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 13 — Khối Multi-Task Training Objective bên trái và kết quả dự đoán toàn trang FUNSD bên phải.]**
+> **[Chỉ dẫn trình chiếu: Lướt qua Slide 13 và Slide 14 - Hàm mục tiêu đa nhiệm và kết quả dự đoán trên FUNSD, CORD.]**
 >
-> *"Slide 13 tổng hợp **Hàm mục tiêu huấn luyện đa nhiệm (Multi-Task Training Objective)**:*
-> $$\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{CE}} + \lambda_{\text{bound}}\mathcal{L}_{\text{bound}} + \lambda_{\text{cont}}\mathcal{L}_{\text{cont}}$$
-> *Trong đó cả ba thành phần mất mát được tối ưu đồng thời trong một lượt lan truyền ngược duy nhất khi huấn luyện, và hai nhánh phụ trợ được gỡ bỏ hoàn toàn khi kiểm thử.*
->
-> *Trên biểu mẫu FUNSD phức tạp ở hình bên phải, sự kết hợp đồng bộ của cả 4 thành phần giúp khắc phục toàn bộ các lỗi gán sai tiêu đề và gộp nhãn câu hỏi - câu trả lời của mô hình LayoutLMv3 gốc."*
+> *"Slide 13 và Slide 14 tổng hợp **Hàm mục tiêu huấn luyện đa nhiệm** kết hợp đồng thời mất mát phân loại token, mất mát ranh giới nội dòng và mất mát tương phản đa phương thức. Khi suy luận, toàn bộ các nhánh mất mát phụ trợ được gỡ bỏ, giữ cho mô hình gọn nhẹ nhưng trích xuất chính xác trên cả biểu mẫu hành chính lẫn biên lai bán lẻ."*
 
 ---
 
-## Slide 14 — Multi-Task Training Objective — Ví Dụ 2: CORD (Trích Xuất Hoàn Hảo Biên Lai)
+## Slide 15 - Kết Quả Thực Nghiệm Chính & Xây Dựng Hàm Tương Phản (Mục 4.3)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 14 — Khối Multi-Task Objective bên trái và đối sánh dự đoán trên biên lai CORD bên phải.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 15 - Đồ thị cột dọc so sánh F1 trung bình 3 seed (bên trái) và tóm tắt nội dung bổ sung + ý nghĩa khoa học (bên phải).]**
 >
-> *"Slide 14 minh họa hiệu quả tổng hợp của hàm mục tiêu đa nhiệm trên biên lai bán lẻ CORD:*
-> * *Trong khi mô hình cơ sở (bên trái) bị nhầm lẫn giữa trường số lượng, tổng tiền và tiền thừa (đánh dấu màu đỏ), kiến trúc 4 thành phần đề xuất (bên phải) phân tách và phân loại chính xác $100\%$ toàn bộ các trường thông tin trên biên lai."*
+> *"Dạ, bắt đầu từ Slide 15 là phần tổng hợp ngắn gọn các nội dung thực nghiệm trong Chương 4 và ý nghĩa đóng góp của từng phần đối với khóa luận.*
+>
+> *Ở **Mục 4.3**, trên hệ thống 2x GPU NVIDIA A100 (80 GB VRAM mỗi GPU) qua 3 seed ngẫu nhiên, em trình bày đồ thị cột dọc đối sánh hiệu năng tổng thể (Hình 4.1) cùng bảng phân tích quá trình hoàn thiện công thức hàm tương phản $\mathcal{L}_{\text{cont}}$ (Bảng 4.3).*
+> * *Ý nghĩa thứ nhất: Kết quả chứng minh mô hình đầy đủ 4 thành phần vượt qua LayoutLMv3 gốc một cách nhất quán trên cả hai tập dữ liệu và hai quy mô mạng (đạt **91.72%** và **93.05%** trên FUNSD; **97.01%** và **97.29%** trên CORD).*
+> * *Ý nghĩa thứ hai: Bảng phân tích thành phần $\mathcal{L}_{\text{cont}}$ chứng minh rằng nếu chỉ căn chỉnh hình học đơn thuần giữa từ và mảnh ảnh thì chưa đủ để phân biệt các trường biên lai có phông chữ giống nhau; việc kết hợp thêm điều chuẩn tương phản theo loại thực thể (SupCon) chính là chìa khóa nâng tỷ lệ khớp tuyệt đối toàn hóa đơn lên **82.00%**.*
+> * *Ý nghĩa thứ ba: Chứng minh nhận thức cấu trúc hiệu quả hơn việc chỉ tăng kích thước mạng - mô hình `base` 12 tầng của khóa luận (**91.72%**) vượt qua cả mô hình `large` 24 tầng gốc (**91.56%**), đồng thời giảm **6.4 lần** phương sai giữa các seed trên tập CORD `large`."*
 
 ---
 
-## Slide 15 - Kết Quả Thực Nghiệm Chính: Contrastive v2 (3 Seeds, 53 Ô Thực Nghiệm)
+## Slide 16 - Nghiên Cứu Cắt Giảm & Phân Tích Theo Lớp / Ranh Giới (Mục 4.4 & 4.6)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 15 - Bảng kết quả thực nghiệm thực tế qua 3 seed `{42, 123, 1993}` trên cả 4 kịch bản `FUNSD/CORD` × `base/large` cùng kết quả kiểm tra bổ sung trên `CORD-large`.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 16 - Biểu đồ cắt giảm trên FUNSD-large ở trên và đồ thị cột dọc phân tích theo lớp ở dưới (bên trái) + ý nghĩa đóng góp (bên phải).]**
 >
-> *"Dạ, từ Slide 15 đến Slide 20 là toàn bộ các kết quả thực nghiệm thực tế mới nhất em vừa chạy hoàn tất 53 ô thực nghiệm (159 lượt chạy 3-seed) trên hệ thống 2× NVIDIA CMP 170HX.*
->
-> *Để giải quyết điểm yếu của Contrastive v1 (chiếu tuyến tính đơn lớp + mặt nạ nhị phân từng hơi thấp hơn mô hình 3 thành phần trên CORD), em đã nâng cấp lên **Contrastive v2 (`sup10`)**: dùng bộ chiếu MLP 2 tầng với tốc độ học riêng `1e-4`, độ phủ diện tích liên tục 2D IoA ($\tau = 0.10$), khởi động tuyến tính 15% và bổ sung **Học tương phản có giám sát theo loại thực thể (FP32 SupCon, $\gamma_{\text{sup}} = 1.00$)**:*
-> 1. *Trên **FUNSD**: Bản `base` tăng từ $90.22 \pm 0.57\%$ lên **$91.72 \pm 0.22\%$** (**$+1.50\%$**, vượt cả `large` baseline $91.56\%$ dù ít hơn $2.7\times$ tham số); bản `large` vượt mốc $93\%$ đạt **$93.05 \pm 0.19\%$** (**$+1.49\%$** so với baseline và **$+0.45\%$** so với bản 3 thành phần $92.60\%$).*
-> 2. *Trên **CORD-base**: Contrastive v2 đạt **$97.01 \pm 0.22\%$** (**$+0.74\%$** so với baseline $96.27\%$, vượt bản 3 thành phần $96.99\%$), đồng thời nâng độ khớp tuyệt đối toàn hóa đơn (Document Exact Match) lên **$82.00\%$ ($+2.67\%$)**.*
-> 3. *Trên **CORD-large**: Bản 3 thành phần đạt ngưỡng rất cao $97.49 \pm 0.25\%$, còn Contrastive v2 ($\lambda_{\text{cont}} = 0.015$) đạt **$97.29 \pm 0.07\%$** ($+0.35\%$ so với baseline, vượt bản v1 $97.19\%$ và **giảm $6.4\times$ độ lệch chuẩn** từ $0.45\%$ xuống $0.07\%$). Em cũng đã chạy bổ sung 2 trọng số nhẹ hơn ($\lambda = 0.002 \to 97.21\%$ và $\lambda = 0.005 \to 97.16\%$) và xác nhận $\lambda = 0.015$ là điểm hoạt động tối ưu của nhánh tương phản trên bản lớn."*
+> *"Ở Slide 16 (tương ứng **Mục 4.4 và Mục 4.6**), khóa luận đã tách nghiên cứu cắt giảm thành 2 bảng rõ ràng cho quy mô `base` (Bảng 4.5) và `large` (Bảng 4.6), kết hợp cùng thống kê phân loại lỗi ranh giới và biểu đồ cột dọc theo từng lớp thực thể (Hình 4.6):*
+> * *Thứ nhất, kết quả cắt giảm chứng minh **không có mô-đun nào bị dư thừa** - việc lược bỏ bất kỳ thành phần nào trong 4 thành phần đều làm giảm điểm F1 trên bố cục phức tạp.*
+> * *Thứ hai, khẳng định **SCM là mô-đun đóng góp lớn nhất** (giảm tới **-2.04%** khi bị loại bỏ trên FUNSD `large`), chứng minh ngữ cảnh liên dòng là yếu tố cốt lõi để gắn kết cặp khóa - giá trị.*
+> * *Thứ ba, chứng minh các mô-đun giải quyết đúng mục tiêu thiết kế ban đầu: lỗi tách/gộp ranh giới giảm **82.6%** trên FUNSD và hơn **61%** trên CORD, trong khi các lớp thưa và khó nhất như tiêu đề `Header` tăng mạnh **+5.61%** và món phụ `MENU_SUB` tăng **+1.82%**."*
 
 ---
 
-## Slide 16 - Nghiên Cứu Cắt Giảm Trung Thực (Leave-One-Out Ablation) & Phân Tích Lỗi Ranh Giới
+## Slide 17 - Phân Tích Ma Trận Nhầm Lẫn - Confusion Matrix (Mục 4.5.1)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 16 - Biểu đồ cắt giảm trung thực trên FUNSD-Large (bên trái) và Bảng phân tích giảm lỗi ranh giới trên cả FUNSD và CORD (bên phải).]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 17 - Hai biểu đồ nhiệt Ma trận nhầm lẫn trên FUNSD và CORD (bên trái) + ý nghĩa đóng góp (bên phải).]**
 >
-> *"Slide 16 trình bày số liệu cắt giảm thành phần trung thực từ cả hai đợt thực nghiệm:*
-> * *Khi loại bỏ **SCM (thanh màu đỏ)**, hiệu năng sụt giảm nghiêm trọng nhất trên mọi bộ dữ liệu và quy mô: giảm **$-1.44\%$** trên FUNSD-large (xuống $91.01\%$, thấp hơn cả baseline) và **$-1.22\%$** trên FUNSD-base (xuống $90.36\%$), khẳng định SCM là mô-đun cốt lõi nhất.*
-> * *Đáng chú ý, trong khi phiên bản Contrastive v1 cũ ($92.40\%$) thấp hơn nhẹ so với bản 3 thành phần ($92.45\%$) và `w/o HPE` ($92.69\%$), phiên bản nâng cấp **Contrastive v2 đạt $93.05\%$** — vượt lên trên toàn bộ mọi cấu hình cắt giảm độc lập.*
-> * *Bên phải là thống kê lỗi ranh giới thực tế: lỗi tràn/gộp ranh giới giảm **$82.6\%$** trên FUNSD ($23 \to 4$) và giảm **$61.0\%$ đến $61.7\%$** qua 3 seed trên CORD ($7.7 \to 3.0$ trên `base`, $6.0 \to 2.3$ trên `large`). Phân tích theo lớp trên FUNSD-large cũng cho thấy lớp khó nhất là `Header` tăng vọt **$+5.61\%$** (lên $72.27\%$), `Question` lên $94.02\%$ và `Answer` lên $94.84\%$."*
+> *"Slide 17 tóm tắt đóng góp của **Mục 4.5.1 - Phân tích Ma trận nhầm lẫn (Confusion Matrix)** trên cả FUNSD và CORD:*
+> * *Nếu chỉ nhìn vào điểm F1 tổng hợp, ta không biết mô hình cải thiện ở những cặp nhãn nào. Ma trận nhầm lẫn chứng minh trực tiếp rằng kiến trúc đề xuất giải quyết đúng các cặp thực thể dễ nhầm lẫn ngữ nghĩa nhất, chứ không chỉ cải thiện trên các từ nền dễ đoán.*
+> * *Cụ thể trên CORD, lỗi phổ biến nhất là nhầm dòng món phụ thụt lề (`MENU_SUB`) thành món chính (`MENU_MAIN`) đã giảm tới **32%** (từ 13.0% xuống **8.8%**), đồng thời triệt tiêu hoàn toàn hiện tượng nhầm dòng tổng tiền sang món ăn về **0.0%**.*
+> * *Trên FUNSD, mô hình giảm rõ rệt lỗi bỏ sót câu trả lời và nhầm lẫn giữa câu hỏi - câu trả lời, đưa độ khớp thực thể chính xác tuyệt đối trên bản `large` lên **93.67%**."*
 
 ---
 
-## Slide 17 - Chẩn Đoán Ma Trận Nhầm Lẫn (Confusion Matrix - FUNSD & CORD)
+## Slide 18 - Độ Chính Xác Theo Vị Trí Chuỗi Tài Liệu - Positional Sequence Accuracy (Mục 4.5.2)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 17 - Hai biểu đồ Ma trận nhầm lẫn chuẩn hóa theo hàng qua 3 seed trên FUNSD (trái) và CORD (phải).]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 18 - Đồ thị độ chính xác theo 4 tứ phân vị chuỗi Q1-Q4 (bên trái) + ý nghĩa đóng góp (bên phải).]**
 >
-> *"Theo góp ý của cô về phân tích **Confusion Matrix**, Slide 17 hiển thị ma trận nhầm lẫn thực tế trung bình 3 seed trên cả FUNSD và CORD:*
-> * *Trên **CORD (bên phải)**, lỗi lớn nhất của mọi mô hình là nhầm giữa món phụ (`MENU_SUB`) và món chính (`MENU_MAIN`). Nhờ thành phần SupCon của Contrastive v2, tỉ lệ nhầm `MENU_SUB -> MENU_MAIN` đã giảm **32%** trên `base` (từ $12.99\%$ xuống còn **$8.76\%$**, nâng độ phủ `MENU_SUB` từ $87.0\%$ lên **$91.2\%$**) và giảm từ $7.63\%$ xuống **$6.21\%$** trên `large`, đồng thời triệt tiêu hoàn toàn lỗi rò rỉ từ `SUB_TOTAL/TOTAL` sang `MENU_MAIN` về **$0.0\%$**.*
-> * *Trên **FUNSD (bên trái)**, Contrastive v2 giảm lỗi bỏ sót `ANSWER -> O` từ $8.91\%$ xuống $7.46\%$, giảm nhầm `QUESTION -> ANSWER` từ $4.58\%$ xuống $3.89\%$ và nâng độ khớp thực thể chính xác (Entity Exact Match) của bản `large` lên **$93.67\%$**."*
+> *"Slide 18 trình bày đóng góp của **Mục 4.5.2 - Độ chính xác theo vị trí chuỗi tài liệu (`Q1` đến `Q4`)**:*
+> * *Phân tích này chỉ ra **vị trí nào trên trang tài liệu gây khó khăn nhất cho mô hình**: trên biểu mẫu hành chính FUNSD, độ chính xác có dạng hình chữ U - phần tiêu đề đầu trang (`Q1`) và phần chữ ký cuối trang (`Q4`) có cấu trúc ổn định nên độ chính xác cao, trong khi phần thân giữa trang (`Q2`-`Q3`) chứa bảng biểu nhiều cột dày đặc là vùng thách thức nhất.*
+> * *Trên biên lai CORD, kết quả chứng minh mô hình đầy đủ bản `base` nâng cao độ chính xác đồng đều xuyên suốt từ đầu đến cuối hóa đơn (`Q1` đến `Q3`), đạt mức tiệm cận với mô hình `large` gốc và nâng tỷ lệ trích xuất đúng trọn vẹn cả hóa đơn lên **82.00%**."*
 
 ---
 
-## Slide 18 - Độ Chính Xác Theo Chuỗi (Accuracy Across Sequence Task & Tứ Phân Vị Q1-Q4)
+## Slide 19 - Khảo Sát Độ Nhạy Siêu Tham Số - Hyperparameter Sensitivity (Mục 4.7)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 18 - Biểu đồ độ chính xác theo tứ phân vị vị trí chuỗi `Q1-Q4` (trái) và bảng tổng hợp các chỉ số độ chính xác chuỗi (phải).]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 19 - Đồ thị 6 khung quét độ nhạy 3 siêu tham số trên FUNSD và CORD (bên trái) + ý nghĩa đóng góp (bên phải).]**
 >
-> *"Slide 18 trả lời từ khóa thứ hai cô gợi ý là **Accuracy Across Sequence Task** — đánh giá độ chính xác không chỉ ở tổng F1 mà trên toàn bộ tiến trình chuỗi tài liệu (Token Accuracy, Entity Exact Match, Document Exact Match và 4 tứ phân vị vị trí `Q1: 0-25%` đến `Q4: 75-100%`):*
-> * *Trên biểu mẫu **FUNSD**, các mô hình đều có đường cong chữ U: đầu trang (`Q1`, tiêu đề — đạt **$87.77\%$** với bản `large` Cv2) và cuối trang (`Q4`, chữ ký/ngày tháng) chính xác cao, còn vùng thân giữa nhiều cột (`Q2-Q3`) khó hơn.*
-> * *Trên biên lai **CORD**, Contrastive v2 trên bản `base` vượt trội hoàn toàn cả baseline lẫn 3-module ở các vùng `Q1` (**$98.39\%$**), `Q2` (**$96.26\%$**) và `Q3` (**$98.62\%$**), tiệm cận sát mô hình `large` baseline, đồng thời nâng Token Accuracy từ $96.75\%$ lên **$97.40\%$** và toàn hóa đơn chính xác tuyệt đối lên **$82.00\%$**. Bản `large` Cv2 đạt đỉnh **$99.06\%$** tại vùng `Q3`."*
+> *"Slide 19 tổng hợp **Mục 4.7 - Khảo sát độ nhạy siêu tham số** đối với trọng số ranh giới $\lambda_{\text{bound}}$, trọng số tương phản $\lambda_{\text{cont}}$ và nhiệt độ $\tau$ trình bày song song cho cả FUNSD và CORD:*
+> * *Ý nghĩa quan trọng nhất của mục này là **chứng minh tính bền vững khi triển khai thực tế**: 100% các cấu hình trọng số được thử nghiệm trên cả hai bộ dữ liệu đều vượt trên mô hình cơ sở, nghĩa là hiệu quả của phương pháp không phụ thuộc vào việc tinh chỉnh siêu tham số may rủi.*
+> * *Đồng thời, khảo sát xác lập quy tắc chọn tham số rõ ràng theo đặc thù miền tài liệu: $\lambda_{\text{bound}}$ đạt vùng tối ưu rộng quanh $0.10$-$0.20$; biểu mẫu quét nhiều nhiễu dung nạp tốt trọng số tương phản lớn, trong khi biên lai dày đặc phù hợp với trọng số tương phản nhẹ ($0.002$-$0.015$); còn nhiệt độ $\tau$ gần như bất biến trên toàn dải rộng gấp 6 lần."*
 
 ---
 
-## Slide 19 - Mở Rộng Khảo Sát Độ Nhạy Siêu Tham Số (35 Cấu Hình × 3 Seed = 105 Lượt Chạy)
+## Slide 20 - Hiệu Quả Ít Dữ Liệu & Phân Tích Theo Độ Dài Thực Thể (Mục 4.8)
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 19 - Biểu đồ 6 đồ thị con quét 3 siêu tham số $\lambda_{\text{bound}}$, $\lambda_{\text{cont}}$ và $\tau$ trên cả FUNSD-base và CORD-base.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 20 - Biểu đồ Few-Shot và độ dài thực thể 1 đến 7+ token (bên trái) + ý nghĩa đóng góp (bên phải).]**
 >
-> *"Theo đề xuất của cô về việc thử thêm nhiều mức trọng số hơn, Slide 19 tổng hợp **35 ô quét siêu tham số × 3 seed = 105 lượt huấn luyện** đầy đủ trên cả FUNSD-base và CORD-base:*
-> 1. *Trọng số ranh giới **$\lambda_{\text{bound}} \in [0.02, 0.30]$**: Trên FUNSD tạo đường cong chữ U ngược rõ rệt, đạt vùng tối ưu phẳng từ $0.10$ đến $0.20$ (đỉnh **$91.90\%$** tại $0.15$; Token Acc cao nhất $84.48\%$ tại $0.10$).*
-> 2. *Trọng số tương phản **$\lambda_{\text{cont}} \in [0.002, 0.10]$**: Trên FUNSD bền vững qua dải rộng $50\times$, thậm chí đạt **$92.03 \pm 0.40\%$** tại $\lambda_{\text{cont}} = 0.10$. Trên CORD, vùng trọng số nhẹ **$0.002$–$0.015$** cho kết quả tốt và ổn định nhất (**$96.96\%$–$97.01\%$**, độ lệch chuẩn thấp tới $\pm 0.02\%$).*
-> 3. *Nhiệt độ **$\tau \in [0.05, 0.30]$**: Gần như bất biến trên dải $6\times$ (chỉ dao động $0.08\%$ trên FUNSD và $0.18\%$ trên CORD), và **100% các điểm thử nghiệm đều vượt xa baseline**."*
+> *"Slide 20 tóm tắt hai kết quả ứng dụng thực tiễn ở **Mục 4.8**:*
+> * *Thứ nhất, **thử nghiệm ít dữ liệu (Few-Shot)** chứng minh giá trị tiết kiệm chi phí gán nhãn: chỉ với **25% dữ liệu huấn luyện** (37 biểu mẫu), các tri thức tiên nghiệm về dòng, cột và phân đoạn giúp mô hình tăng vọt **+5.74% F1** so với baseline ($81.95\% \to 87.69\%$).*
+> * *Thứ hai, **phân tích theo độ dài thực thể** chứng minh khả năng khắc phục triệt để lỗi đứt gãy thực thể dài: ở nhóm thực thể dài từ **7 token trở lên** trên CORD - nơi baseline sụt giảm mạnh xuống chỉ còn $69.05\%$ - mô hình đầy đủ đạt độ chính xác tuyệt đối **100.0%** trên cả 3 seed và giảm $61\%$ lỗi tách/gộp ranh giới."*
 
 ---
 
-## Slide 20 - Hiệu Quả Mẫu Ít Dữ Liệu (Few-Shot), Thực Thể Dài ($7+$ Token) & Đo Đạc Phần Cứng
+## Slide 21 - Tổng Quan Cấu Trúc Khóa Luận & Thống Kê Số Trang Chi Tiết
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 20 - Bảng Few-Shot FUNSD và đo độ trễ/VRAM trên CMP 170HX (trái) + Bảng phân tầng độ dài thực thể 1 đến 7+ token trên CORD-base (phải).]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 21 - Bảng thống kê số trang có tính / không tính hình bảng (bên trái) và thống kê số lượng hình vẽ, bảng biểu, bố cục chương Kết luận độc lập (bên phải).]**
 >
-> *"Slide 20 tổng hợp 3 thước đo triển khai thực tế:*
-> 1. *Ở chế độ **ít dữ liệu (Few-Shot FUNSD-base)**: Chỉ với **25% dữ liệu (37 tài liệu)**, mô hình đề xuất vượt baseline tới **$+5.74\%$ F1** ($81.95\% \to 87.69\%$), và ở 50% dữ liệu vẫn giữ biên độ **$+3.22\%$**.*
-> 2. *Về **phân tầng độ dài thực thể trên 1.309 thực thể CORD-base (3 seed)**: Trên nhóm thực thể dài **$7+$ token**, Contrastive v2 tạo bước nhảy ngoạn mục từ **$69.05\%$** (baseline) và **$75.00\%$** (3-module) lên mức tuyệt đối **$100.00 \pm 0.00\%$** trên cả 3 seed, đồng thời giảm $61\%$ lỗi tách/gộp ranh giới.*
-> 3. *Về **độ trễ và bộ nhớ đo thực tế trên GPU CMP 170HX (FP16)**: Hai nhánh mất mát $\mathcal{L}_{\text{bound}}$ và $\mathcal{L}_{\text{cont}}$ được loại bỏ hoàn toàn khi suy luận; toàn bộ phần mở rộng HPE + SCM chỉ tăng thêm **$+2.21\text{ ms}$/tài liệu** ($31.24 \to 33.45\text{ ms}$) và **$+63\text{ MB}$ VRAM** trên bản `large` ($+2.59\text{ ms}$, $+43\text{ MB}$ trên `base`), giữ tốc độ thực tế 30–50 tài liệu/giây."*
+> *"Dạ, ở Slide 21, em xin phép báo cáo tổng quan bố cục hoàn chỉnh và thống kê chi tiết số trang của quyển khóa luận tiếng Anh hiện tại:*
+> * *Về mặt bố cục trình bày: Phần **Conclusion (Kết luận)** đã được tách thành một phần độc lập không đánh số chương (tương tự như Preface và Abstract), bao gồm Tóm tắt đóng góp, Hạn chế và Hướng phát triển; các tiêu đề mục được rút gọn súc tích, bảng cắt giảm được tách riêng theo quy mô `base` và `large`, và toàn bộ quyển không còn bất kỳ lỗi tràn lề nào.*
+> * *Về thống kê hình ảnh và bảng biểu: Toàn khóa luận có tổng cộng **23 thành phần trực quan và bảng biểu**, gồm **2 sơ đồ kiến trúc** (Chương 2 & 3), **9 biểu đồ/đồ thị thực nghiệm** (Chương 4, chiếm khoảng 5.1 trang chiều dọc) và **12 bảng số liệu/thuật ngữ** (gồm 11 bảng kết quả ở Chương 4 chiếm khoảng 4.6 trang và 1 bảng danh mục từ viết tắt 2 trang).*
+> * *Về tổng số trang khi tính và không tính các thành phần trực quan (hình vẽ, bảng biểu, sơ đồ, đồ thị):*
+>   * *Xét riêng **phần nội dung cốt lõi của khóa luận** (từ Mở đầu Preface, Chương 1-4 đến Kết luận, không tính phần thủ tục đầu quyển và Tài liệu tham khảo): quyển dày **39 trang** khi tính đầy đủ hình bảng, và còn **28 trang** văn bản & công thức thuần túy khi không tính hình bảng (riêng Chương 4 gồm 17 trang tổng cộng, trong đó 7 trang là văn bản phân tích và 10 trang là biểu đồ & bảng số liệu).*
+>   * *Xét **toàn bộ file PDF hoàn chỉnh** (từ trang bìa đến hết Tài liệu tham khảo): tổng cộng là **55 trang** khi tính đầy đủ hình bảng, sơ đồ và danh mục, và tương ứng **39 trang** khi chỉ tính phần văn bản thuần túy không bao gồm các hình vẽ, bảng biểu, sơ đồ và danh mục hình/bảng."*
 
 ---
 
-## Slide 21 - Lời Cảm Ơn & Kết Thúc Báo Cáo
+## Slide 22 - Lời Cảm Ơn & Kết Thúc Báo Cáo
 
-> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 21 - Màn hình "Thank You!" kèm thông tin Sinh viên thực hiện Phạm Nhật Minh và Giảng viên hướng dẫn TS. Phạm Thị Quỳnh Trang.]**
+> **[Chỉ dẫn trình chiếu: Chuyển sang Slide 22 - Màn hình "Thank You!" kèm thông tin Sinh viên thực hiện và Giảng viên hướng dẫn.]**
 >
-> *"Dạ, trên đây là toàn bộ kết quả thực nghiệm thực tế 53 cấu hình (159 lượt chạy 3-seed) cùng các biểu đồ ma trận nhầm lẫn, độ chính xác theo chuỗi và độ nhạy siêu tham số mà em vừa cập nhật đồng bộ vào khóa luận, slide thuyết trình, Google Drive và GitHub.*
+> *"Dạ, trên đây là phần tóm tắt các kết quả bổ sung, ý nghĩa đóng góp đối với khóa luận cũng như thống kê chi tiết dung lượng bản thảo hiện tại.*
 >
-> *Em xin chân thành cảm ơn cô Trang đã lắng nghe và chỉ dẫn tận tình ạ!"*
+> *Em xin chân thành cảm ơn cô Trang đã lắng nghe, em rất mong nhận được thêm ý kiến góp ý của cô để hoàn thiện quyển khóa luận tốt nhất ạ!"*

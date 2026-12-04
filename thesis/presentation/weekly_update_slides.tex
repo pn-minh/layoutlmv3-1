@@ -3,9 +3,14 @@
 % ============================================================================
 % PACKAGES & THEME SETUP
 % ============================================================================
-\usepackage[utf8]{inputenc}
-\usepackage[T1]{fontenc}
-\usepackage{lmodern}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
 \usepackage{amsmath,amssymb,amsfonts,mathtools}
 \usepackage{graphicx}
 \usepackage{booktabs}
@@ -111,12 +116,11 @@
 \end{frame}
 
 % ============================================================================
-% SLIDE 2: FULL MODEL ARCHITECTURE (MAXIMIZED CANVAS, COMPACT LEFT BAR ONLY)
+% SLIDE 2: FULL MODEL ARCHITECTURE
 % ============================================================================
 \begin{frame}[plain]%
   \makebox[\linewidth][c]{%
   \begin{tikzpicture}[remember picture, overlay]
-    % Left Side Panel (reduced strictly to 'Model Architecture')
     \node[anchor=west, draw=PrimaryBlue!50, fill=PrimaryBlue!6, rounded corners=6pt, line width=0.8pt, inner sep=4pt] 
       at ($(current page.west) + (0.35cm, 0)$) {
       \begin{minipage}[c][8.55cm][c]{1.15cm}
@@ -125,7 +129,6 @@
       \end{minipage}
     };
     
-    % Central Architecture Diagram (scaled up to maximum height 8.65cm in remaining space)
     \node at ($(current page.west) + (8.80cm, 0)$) {
       \includegraphics[height=8.65cm,keepaspectratio]{images/model_architecture_full.png}
     };
@@ -142,7 +145,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_hpe.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_hpe.png}
         };
       \end{tikzpicture}
     \end{column}
@@ -156,7 +159,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/hpe_1.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/hpe_1.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -172,7 +175,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_hpe.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_hpe.png}
         };
       \end{tikzpicture}
     \end{column}
@@ -186,7 +189,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/hpe_2.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/hpe_2.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -202,7 +205,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_backbone.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_backbone.png}
         };
       \end{tikzpicture}
     \end{column}
@@ -216,7 +219,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/backbone_1.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/backbone_1.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -232,7 +235,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_backbone.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_backbone.png}
         };
       \end{tikzpicture}
     \end{column}
@@ -246,7 +249,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/backbone_2.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/backbone_2.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -262,7 +265,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_scm.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_scm.png}
         };
       \end{tikzpicture}
     \end{column}
@@ -276,7 +279,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/scm_1.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/scm_1.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -292,7 +295,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_scm.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_scm.png}
         };
       \end{tikzpicture}
     \end{column}
@@ -306,7 +309,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/scm_2.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/scm_2.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -322,21 +325,21 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_boundary.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_boundary.png}
         };
       \end{tikzpicture}
     \end{column}
     \begin{column}{0.56\textwidth}
       \footnotesize
       \begin{itemize}\setlength{\itemsep}{3.5pt}
-        \item \textbf{Internal Model Mechanics:} Supervises consecutive intra-line token pairs with a lightweight MLP transition classifier during training ($\lambda_{\text{bound}} = 0.10$), adding zero inference latency.
+        \item \textbf{Internal Model Mechanics:} Supervises consecutive intra-line token pairs with a lightweight MLP transition classifier during training ($\lambda_{\text{bound}} = 0.10$), discarded at inference.
         \item \textbf{Real Document Impact (FUNSD Inline Field):} Prevents boundary bleeding on inline fields (e.g.\ \texttt{TO: George Baroody}) by enforcing sharp cuts between keys and values.
       \end{itemize}
       \vspace{0.20cm}
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/boundary_1.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/boundary_1.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -352,7 +355,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_boundary.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_boundary.png}
         };
       \end{tikzpicture}
     \end{column}
@@ -366,7 +369,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/boundary_2.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/boundary_2.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -382,21 +385,21 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_contrastive.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_contrastive.png}
         };
       \end{tikzpicture}
     \end{column}
     \begin{column}{0.56\textwidth}
       \footnotesize
       \begin{itemize}\setlength{\itemsep}{3.5pt}
-        \item \textbf{Internal Model Mechanics (Contrastive v2):} Aligns pre-SCM token states with detached visual patches via 2-layer MLP projectors ($\eta_{\text{cont}} = 10^{-4}$), continuous 2D IoA overlap ($\tau = 0.10$), 15\% warmup, and FP32 entity-type SupCon ($\gamma_{\text{sup}} = 1.00$).
+        \item \textbf{Internal Model Mechanics:} Aligns pre-SCM token states with detached visual patch anchors via 2-layer MLP projectors, continuous 2D IoA soft targets ($\tau = 0.10$), warmup scheduling, and entity-type SupCon regularization.
         \item \textbf{Real Document Impact (CORD Watermark Noise):} Repels background watermark patterns while separating confusable receipt categories (\texttt{MENU\_SUB} vs.\ \texttt{MENU\_MAIN}).
       \end{itemize}
       \vspace{0.20cm}
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/contrastive_1.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/contrastive_1.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -412,7 +415,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_contrastive.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_contrastive.png}
         };
       \end{tikzpicture}
     \end{column}
@@ -426,7 +429,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/contrastive_2.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/contrastive_2.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -442,21 +445,21 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_loss_objective.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_loss_objective.png}
         };
       \end{tikzpicture}
     \end{column}
     \begin{column}{0.56\textwidth}
       \footnotesize
       \begin{itemize}\setlength{\itemsep}{3.5pt}
-        \item \textbf{Internal Model Mechanics:} Jointly optimizes $\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{CE}} + \lambda_{\text{bound}}\mathcal{L}_{\text{bound}} + r(t)\lambda_{\text{cont}}\mathcal{L}_{\text{cont}}$ during training while discarding auxiliary heads at test time (zero auxiliary-head overhead; $+2.21\text{ ms/doc}$ total on \texttt{large}).
+        \item \textbf{Internal Model Mechanics:} Jointly optimizes $\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{CE}} + \lambda_{\text{bound}}\mathcal{L}_{\text{bound}} + r(t)\lambda_{\text{cont}}\mathcal{L}_{\text{cont}}$ during training while discarding both auxiliary heads at inference time.
         \item \textbf{Real Document Impact (FUNSD Form):} Auxiliary structural tasks regularize the representation, eliminating entity misclassifications across complex document layouts.
       \end{itemize}
       \vspace{0.20cm}
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/objective_1.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/objective_1.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -472,7 +475,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=2pt] {
-          \includegraphics[width=0.98\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_loss_objective.png}
+          \includegraphics[width=0.95\linewidth,height=0.72\textheight,keepaspectratio]{images/crop_loss_objective.png}
         };
       \end{tikzpicture}
     \end{column}
@@ -486,7 +489,7 @@
       \centering
       \begin{tikzpicture}
         \node[draw=BorderGray, fill=white, rounded corners=4pt, line width=0.6pt, inner sep=1.5pt] {
-          \includegraphics[width=0.98\linewidth,keepaspectratio]{images/examples/objective_2.jpg}
+          \includegraphics[width=0.96\linewidth,keepaspectratio]{images/examples/objective_2.jpg}
         };
       \end{tikzpicture}
     \end{column}
@@ -494,287 +497,251 @@
 \end{frame}
 
 % ============================================================================
-% SLIDE 15: MAIN MULTI-SEED RESULTS & CONTRASTIVE v2 (53 CELLS / 159 RUNS)
+% SLIDE 15: MAIN BENCHMARK RESULTS & CONTRASTIVE FORMULATION (SECTION 4.3)
 % ============================================================================
-\begin{frame}{Main Multi-Seed Results: Contrastive v2 (3 Seeds, 53 Cells)}
+\begin{frame}{Main Results \& Contrastive Formulation (Section 4.3)}
   \begin{columns}[c]
-    \begin{column}{0.61\textwidth}
+    \begin{column}{0.53\textwidth}
       \centering
-      \renewcommand{\arraystretch}{1.14}
-      \setlength{\tabcolsep}{3.0pt}
-      \resizebox{0.99\linewidth}{!}{%
-      \begin{tabular}{|l|c|c|c|c|c|}
-        \hline
-        \rowcolor{PrimaryBlue!15}
-        \textbf{Model Architecture (Prot.\ B)} & \textbf{Data} & \textbf{Prec.\ (\%)} & \textbf{Rec.\ (\%)} & \textbf{Entity F1 (\%)} & $\Delta$ \textbf{Base} \\ \hline
-        \multicolumn{6}{|l|}{\cellcolor{SoftGray}\textbf{LayoutLMv3 \texttt{base} ($d=768$, 12 layers, $125.3\text{M} \to 132.3\text{M}$ params)}} \\ \hline
-        Vanilla Baseline & FUNSD & $89.20 \pm 1.18$ & $91.27 \pm 0.08$ & $90.22 \pm 0.57$ & Ref. \\ \hline
-        3-Module (w/o $\mathcal{L}_{\text{cont}}$) & FUNSD & $91.85 \pm 0.23$ & $91.45 \pm 0.26$ & $91.65 \pm 0.24$ & $+1.43\%$ \\ \hline
-        \rowcolor{LightGreen}
-        \textbf{Full 4-Mod (Contrastive v2)} & \textbf{FUNSD} & $91.76 \pm 0.64$ & $\mathbf{91.68 \pm 0.53}$ & $\mathbf{91.72 \pm 0.22}$ & $\mathbf{+1.50\%}$ \\ \hline
-        Vanilla Baseline & CORD & $95.91 \pm 0.27$ & $96.64 \pm 0.13$ & $96.27 \pm 0.20$ & Ref. \\ \hline
-        3-Module (w/o $\mathcal{L}_{\text{cont}}$) & CORD & $96.88 \pm 0.00$ & $97.10 \pm 0.00$ & $96.99 \pm 0.00$ & $+0.72\%$ \\ \hline
-        \rowcolor{LightGreen}
-        \textbf{Full 4-Mod (Contrastive v2)} & \textbf{CORD} & $\mathbf{96.90 \pm 0.22}$ & $\mathbf{97.12 \pm 0.23}$ & $\mathbf{97.01 \pm 0.22}$ & $\mathbf{+0.74\%}$ \\ \hline\hline
-        \multicolumn{6}{|l|}{\cellcolor{SoftGray}\textbf{LayoutLMv3 \texttt{large} ($d=1024$, 24 layers, $356.0\text{M} \to 368.3\text{M}$ params)}} \\ \hline
-        Vanilla Baseline & FUNSD & $91.17 \pm 0.10$ & $91.95 \pm 0.74$ & $91.56 \pm 0.41$ & Ref. \\ \hline
-        3-Module (w/o $\mathcal{L}_{\text{cont}}$) & FUNSD & $92.40 \pm 0.27$ & $92.80 \pm 0.39$ & $92.60 \pm 0.23$ & $+1.04\%$ \\ \hline
-        \rowcolor{LightGreen}
-        \textbf{Full 4-Mod (Contrastive v2)} & \textbf{FUNSD} & $\mathbf{92.45 \pm 0.30}$ & $\mathbf{93.67 \pm 0.68}$ & $\mathbf{93.05 \pm 0.19}$ & $\mathbf{+1.49\%}$ \\ \hline
-        Vanilla Baseline & CORD & $96.73 \pm 0.58$ & $97.15 \pm 0.31$ & $96.94 \pm 0.45$ & Ref. \\ \hline
-        3-Module (w/o $\mathcal{L}_{\text{cont}}$) & CORD & $\mathbf{97.41 \pm 0.27}$ & $\mathbf{97.58 \pm 0.23}$ & $\mathbf{97.49 \pm 0.25}$ & $\mathbf{+0.55\%}$ \\ \hline
-        \rowcolor{LightBlue}
-        \textbf{Full 4-Mod (Cont.\ v2, $\lambda=0.015$)} & \textbf{CORD} & $97.20 \pm 0.05$ & $97.38 \pm 0.09$ & $\mathbf{97.29 \pm 0.07}$ & $+0.35\%$ \\ \hline
-        Cont.\ v2 Bonus ($\lambda=0.002 / 0.005$) & CORD & $97.13 / 97.08$ & $97.30 / 97.25$ & $97.21 / 97.16$ & $+0.27 / +0.22\%$ \\ \hline
-      \end{tabular}%
-      }
+      \begin{tikzpicture}
+        \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=3pt] {
+          \includegraphics[width=0.94\linewidth,height=0.70\textheight,keepaspectratio]{../en/figures/fig_main_results.pdf}
+        };
+      \end{tikzpicture}
     \end{column}
-    \begin{column}{0.37\textwidth}
-      \footnotesize
+    \begin{column}{0.45\textwidth}
+      \scriptsize
+      \begin{tikzpicture}
+        \node[draw=PrimaryBlue!40, fill=LightBlue, rounded corners=5pt, inner sep=5pt, text width=0.90\linewidth] {
+          {\bfseries\color{PrimaryBlue} Added to Thesis:}\\[1.5pt]
+          3-seed benchmarks on \textbf{2x NVIDIA A100 (80 GB VRAM)}, vertical column chart (Fig.\ 4.1), and $\mathcal{L}_{\text{cont}}$ formulation study (Table 4.3).
+        };
+      \end{tikzpicture}
+      \vspace{0.10cm}
       \begin{itemize}\setlength{\itemsep}{3.5pt}
-        \item \textbf{Contrastive v2 Selected Winner (\texttt{sup10}):} 2-layer MLP + Continuous IoA + 15\% Warmup + FP32 SupCon ($\gamma_{\text{sup}}=1.0$).
-        \item \textbf{Breaks 93\% on FUNSD \texttt{large}:} Reaches $\mathbf{93.05 \pm 0.19\%}$ ($\mathbf{+1.49\%}$ vs.\ base, $\mathbf{+0.45\%}$ over 3-mod); \texttt{base} ($91.72\%$) beats \texttt{large} baseline ($91.56\%$).
-        \item \textbf{CORD \texttt{base} Boost:} $\mathbf{97.01 \pm 0.22\%}$ F1 ($+0.74\%$), Doc Exact Match $\mathbf{82.00\%}$ ($+2.67\%$).
-        \item \textbf{CORD \texttt{large} Bonus Check:} $\lambda=0.015$ ($97.29 \pm 0.07\%$, $\mathbf{6.4\times}$ tighter std) beats gentler $0.002$ ($97.21\%$) \& $0.005$ ($97.16\%$).
+        \item \textbf{Consistent Benchmark Gains:} Reaches $\mathbf{91.72\%}$ (\texttt{base}) \& $\mathbf{93.05\%}$ (\texttt{large}, $+1.49\%$) on FUNSD, and $\mathbf{97.01\%}$ (\texttt{base}, $+0.74\%$) \& $\mathbf{97.29\%}$ (\texttt{large}) on CORD.
+        \item \textbf{Entity-Aware Contrastive Need:} Purely geometric IoA alignment falls short on receipts; pairing it with entity-type SupCon lifts exact receipt match to $\mathbf{82.00\%}$.
+        \item \textbf{Structure Over Raw Scale:} Our 12-layer \texttt{base} model ($91.72\%$) beats the 24-layer \texttt{large} baseline ($91.56\%$) and cuts seed variance $\mathbf{6.4\times}$ on CORD \texttt{large}.
       \end{itemize}
     \end{column}
   \end{columns}
 \end{frame}
 
 % ============================================================================
-% SLIDE 16: GENUINE LEAVE-ONE-OUT ABLATION & BOUNDARY ERROR TAXONOMY
+% SLIDE 16: ABLATION STUDIES & PER-CLASS BREAKDOWN (SECTIONS 4.4 & 4.6)
 % ============================================================================
-\begin{frame}{Genuine Leave-One-Out Ablation \& Boundary Error Analysis}
+\begin{frame}{Ablation Studies \& Per-Class Breakdown (Sections 4.4 \& 4.6)}
   \begin{columns}[c]
-    \begin{column}{0.51\textwidth}
+    \begin{column}{0.53\textwidth}
       \centering
-      \resizebox{0.99\linewidth}{!}{%
-      \begin{tikzpicture}[xscale=0.92, yscale=0.76]
-        \node[anchor=west, font=\scriptsize\bfseries\color{PrimaryBlue}] at (-1.8, 5.42) {Genuine FUNSD-Large Ablations (3-Seed Entity F1 \%)};
-        
-        \draw[DarkSlate!60, dashed, line width=0.8pt] (1.24, 0.2) -- (1.24, 5.15);
-        \node[anchor=north, font=\tiny\bfseries\color{DarkSlate!80}] at (1.24, 0.14) {Baseline: 91.24\% (A) / 91.56\% (B)};
-
-        % Full 4-Mod Contrastive v2
-        \fill[SuccessGreen, rounded corners=2pt] (0, 4.6) rectangle (3.05, 5.02);
-        \node[anchor=east, font=\tiny\bfseries\color{DarkSlate}] at (-0.08, 4.81) {Cont.\ v2 (Prot.\ B)};
-        \node[anchor=west, font=\tiny\bfseries\color{SuccessGreen}] at (3.11, 4.81) {\textbf{93.05\%} ($\mathbf{+1.49\%}$ Base, $\mathbf{+0.45\%}$ 3-Mod)};
-        
-        % w/o HPE (Prot A)
-        \fill[PrimaryBlue!75, rounded corners=2pt] (0, 3.8) rectangle (2.69, 4.22);
-        \node[anchor=east, font=\tiny\color{DarkSlate}] at (-0.08, 4.01) {w/o HPE (Prot.\ A)};
-        \node[anchor=west, font=\tiny\color{DarkSlate}] at (2.75, 4.01) {92.69\% (3-Mod w/o HPE)};
-
-        % 3-Mod Full
-        \fill[AccentBlue!85, rounded corners=2pt] (0, 3.0) rectangle (2.60, 3.42);
-        \node[anchor=east, font=\tiny\color{DarkSlate}] at (-0.08, 3.21) {3-Module Full};
-        \node[anchor=west, font=\tiny\color{DarkSlate}] at (2.66, 3.21) {92.60\% (B) / 92.45\% (A)};
-        
-        % Legacy Cont v1
-        \fill[MutedGray!65, rounded corners=2pt] (0, 2.2) rectangle (2.40, 2.62);
-        \node[anchor=east, font=\tiny\color{DarkSlate}] at (-0.08, 2.41) {Legacy Cont.\ v1};
-        \node[anchor=west, font=\tiny\color{DarkSlate}] at (2.46, 2.41) {92.40\% ($-0.05\%$ vs.\ A 3-Mod)};
-        
-        % w/o Boundary
-        \fill[AccentOrange, rounded corners=2pt] (0, 1.4) rectangle (2.15, 1.82);
-        \node[anchor=east, font=\tiny\color{DarkSlate}] at (-0.08, 1.61) {w/o Boundary};
-        \node[anchor=west, font=\tiny\color{DarkSlate}] at (2.21, 1.61) {92.15\% ($-0.30\%$ vs.\ A 3-Mod)};
-        
-        % w/o SCM
-        \fill[AlertRed, rounded corners=2pt] (0, 0.6) rectangle (1.01, 1.02);
-        \node[anchor=east, font=\tiny\bfseries\color{AlertRed}] at (-0.08, 0.81) {w/o SCM};
-        \node[anchor=west, font=\tiny\bfseries\color{AlertRed}, fill=white, fill opacity=0.92, text opacity=1.0, inner sep=1.2pt] at (1.07, 0.81) {\textbf{91.01\%} ($\mathbf{-1.44\%}$ $\blacktriangleleft$ \textbf{Largest Drop})};
-
-        \draw[DarkSlate!75, line width=0.6pt] (0, 0.25) -- (0, 5.15);
-      \end{tikzpicture}%
-      }
-      \vspace{0.06cm}
-      \par{\scriptsize\color{DarkSlate}\textbf{Key Takeaway:} Removing \textbf{SCM} triggers the largest collapse across all 4 settings ($-1.44\%$ FUNSD-\texttt{large}, $-1.22\%$ FUNSD-\texttt{base}); upgrading from Legacy v1 ($92.40\%$) to \textbf{Contrastive v2} achieves the peak ($\mathbf{93.05\%}$).}
+      \begin{tikzpicture}
+        \node[draw=BorderGray, fill=white, rounded corners=5pt, line width=0.7pt, inner sep=2.5pt] {
+          \includegraphics[width=0.94\linewidth,height=0.32\textheight,keepaspectratio]{../en/figures/fig_ablation_funsd_large.pdf}
+        };
+      \end{tikzpicture}\\[0.08cm]
+      \begin{tikzpicture}
+        \node[draw=BorderGray, fill=white, rounded corners=5pt, line width=0.7pt, inner sep=2.5pt] {
+          \includegraphics[width=0.94\linewidth,height=0.35\textheight,keepaspectratio]{../en/figures/fig_per_class_breakdown.pdf}
+        };
+      \end{tikzpicture}
     \end{column}
-    
-    \begin{column}{0.47\textwidth}
-      \centering
-      {\scriptsize\bfseries\color{PrimaryBlue} Boundary Error Reduction (FUNSD \& CORD)}\\[0.10cm]
-      \renewcommand{\arraystretch}{1.15}
-      \setlength{\tabcolsep}{3.0pt}
-      \resizebox{0.99\linewidth}{!}{%
-      \begin{tabular}{|l|c|c|c|}
-        \hline
-        \rowcolor{PrimaryBlue!15}
-        \textbf{Error Category} & \textbf{Base} & \textbf{Ours} & \textbf{Change} \\ \hline
-        FUNSD Exact TP (1,998) & 1,806 & \textbf{1,830} & $\mathbf{+24}$ ($+1.3\%$) \\ \hline
-        \rowcolor{LightGreen}
-        \textbf{FUNSD Boundary Errs} & \textbf{23} & \textbf{4} & $\mathbf{-82.6\%}$ \\ \hline
-        FUNSD Missed (FN) & 79 & \textbf{71} & $-10.1\%$ \\ \hline
-        FUNSD Spurious (FP) & 72 & \textbf{59} & $-18.1\%$ \\ \hline\hline
-        \rowcolor{LightGreen}
-        \textbf{CORD \texttt{base} Split/Merge} & \textbf{7.7} & \textbf{3.0} & $\mathbf{-61.0\%}$ \\ \hline
-        \rowcolor{LightGreen}
-        \textbf{CORD \texttt{large} Split/Merge} & \textbf{6.0} & \textbf{2.3} & $\mathbf{-61.7\%}$ \\ \hline
-      \end{tabular}%
-      }
-      \vspace{0.12cm}
-      \begin{itemize}\footnotesize\setlength{\itemsep}{2.5pt}
-        \item \textbf{FUNSD Per-Class (\texttt{large}):} \texttt{Header} $+5.61\%$ ($66.66 \to 72.27\%$), \texttt{Question} $+1.44\%$ ($94.02\%$), \texttt{Answer} $+1.04\%$ ($94.84\%$).
-        \item \textbf{Consistent Boundary Cleanup:} Cuts split/merge errors by $82.6\%$ on FUNSD and $61\%$ on CORD.
+    \begin{column}{0.45\textwidth}
+      \scriptsize
+      \begin{tikzpicture}
+        \node[draw=PrimaryBlue!40, fill=LightBlue, rounded corners=5pt, inner sep=5pt, text width=0.90\linewidth] {
+          {\bfseries\color{PrimaryBlue} Added to Thesis:}\\[1.5pt]
+          Scale-split ablations for \texttt{base} (Table 4.5) and \texttt{large} (Table 4.6), boundary error taxonomy (Table 4.8), and vertical per-class chart (Fig.\ 4.6).
+        };
+      \end{tikzpicture}
+      \vspace{0.10cm}
+      \begin{itemize}\setlength{\itemsep}{3.5pt}
+        \item \textbf{Zero Module Redundancy:} Removing any of the four modules degrades extraction F1 on complex layouts.
+        \item \textbf{SCM as Primary Driver:} Omitting SCM causes the steepest drop ($\mathbf{-2.04\%}$ on FUNSD \texttt{large}), proving inter-line context is critical for key - value binding.
+        \item \textbf{Targeted Structural Gains:} Cuts boundary split/merge errors by $\mathbf{82.6\%}$ (FUNSD) and $\mathbf{61\%+}$ (CORD), boosting sparse \texttt{Header} F1 by $\mathbf{+5.61\%}$.
       \end{itemize}
     \end{column}
   \end{columns}
 \end{frame}
 
 % ============================================================================
-% SLIDE 17: CONFUSION MATRIX DIAGNOSTICS (FUNSD & CORD)
+% SLIDE 17: CONFUSION MATRIX ANALYSIS (SECTION 4.5.1)
 % ============================================================================
-\begin{frame}{Confusion Matrix Diagnostics (3-Seed Row-Normalized)}
+\begin{frame}{Confusion Matrix Analysis (Section 4.5.1)}
   \begin{columns}[c]
-    \begin{column}{0.49\textwidth}
+    \begin{column}{0.53\textwidth}
       \centering
-      {\scriptsize\bfseries\color{PrimaryBlue} FUNSD Entity-Type Confusion Matrix}\\[0.08cm]
-      \includegraphics[width=0.99\linewidth,height=0.60\textheight,keepaspectratio]{images/confusion_matrix_funsd.png}\\[0.08cm]
-      \begin{itemize}\scriptsize\setlength{\itemsep}{2pt}
-        \item \textbf{Cleaner Answer/Question Cuts:} On \texttt{base}, \texttt{ANSWER} $\to$ \texttt{O} drops $8.91\% \to 7.46\%$ and \texttt{QUESTION} $\to$ \texttt{ANSWER} drops $4.58\% \to 3.89\%$.
-        \item \textbf{Higher Entity Exact Match:} \texttt{large} Contrastive v2 reaches $\mathbf{93.67\%}$ ($+1.39\%$ vs.\ baseline).
-      \end{itemize}
+      \begin{tikzpicture}
+        \node[draw=BorderGray, fill=white, rounded corners=5pt, line width=0.7pt, inner sep=2.5pt] {
+          \includegraphics[width=0.94\linewidth,height=0.33\textheight,keepaspectratio]{../en/figures/confusion_matrix_funsd.pdf}
+        };
+      \end{tikzpicture}\\[0.08cm]
+      \begin{tikzpicture}
+        \node[draw=BorderGray, fill=white, rounded corners=5pt, line width=0.7pt, inner sep=2.5pt] {
+          \includegraphics[width=0.94\linewidth,height=0.35\textheight,keepaspectratio]{../en/figures/confusion_matrix_cord_supercat.pdf}
+        };
+      \end{tikzpicture}
     \end{column}
-    \begin{column}{0.49\textwidth}
-      \centering
-      {\scriptsize\bfseries\color{PrimaryBlue} CORD Super-Category Confusion Matrix}\\[0.08cm]
-      \includegraphics[width=0.99\linewidth,height=0.60\textheight,keepaspectratio]{images/confusion_matrix_cord_supercat.png}\\[0.08cm]
-      \begin{itemize}\scriptsize\setlength{\itemsep}{2pt}
-        \item \textbf{\#1 CORD Error Cut by 32\%:} \texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN} drops $12.99\% \to \mathbf{8.76\%}$ (\texttt{base}) and $7.63\% \to \mathbf{6.21\%}$ (\texttt{large}).
-        \item \textbf{Zero Total Leakage:} Eliminates \texttt{SUB\_TOTAL}/\texttt{TOTAL} $\to$ \texttt{MENU\_MAIN} errors ($0.0\%$) on \texttt{base}.
+    \begin{column}{0.45\textwidth}
+      \scriptsize
+      \begin{tikzpicture}
+        \node[draw=PrimaryBlue!40, fill=LightBlue, rounded corners=5pt, inner sep=5pt, text width=0.90\linewidth] {
+          {\bfseries\color{PrimaryBlue} Added to Thesis:}\\[1.5pt]
+          Row-normalized 3-seed entity confusion matrices on FUNSD (Fig.\ 4.3) and CORD super-categories (Fig.\ 4.4).
+        };
+      \end{tikzpicture}
+      \vspace{0.10cm}
+      \begin{itemize}\setlength{\itemsep}{3.5pt}
+        \item \textbf{Proves Semantic Disambiguation:} Shows F1 gains stem from resolving confusable entity classes rather than easy background tokens.
+        \item \textbf{32\% Drop in Top Receipt Error:} Cuts indented sub-item confusion (\texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN}) from $13.0\%$ to $\mathbf{8.8\%}$ and eliminates \texttt{TOTAL} $\to$ \texttt{MENU\_MAIN} leakages ($0.0\%$).
+        \item \textbf{Cleaner Form Separation:} Reduces \texttt{ANSWER} omissions and \texttt{QUESTION}/\texttt{ANSWER} swaps, lifting FUNSD \texttt{large} Entity Exact Match to $\mathbf{93.67\%}$.
       \end{itemize}
     \end{column}
   \end{columns}
 \end{frame}
 
 % ============================================================================
-% SLIDE 18: ACCURACY ACROSS SEQUENCE TASK & POSITIONAL QUARTILES
+% SLIDE 18: POSITIONAL SEQUENCE ACCURACY (SECTION 4.5.2)
 % ============================================================================
-\begin{frame}{Accuracy Across Sequence Task \& Positional Quartiles (\texttt{Q1}--\texttt{Q4})}
+\begin{frame}{Positional Sequence Accuracy (Section 4.5.2)}
+  \begin{columns}[c]
+    \begin{column}{0.53\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=3pt] {
+          \includegraphics[width=0.94\linewidth,height=0.66\textheight,keepaspectratio]{../en/figures/accuracy_across_sequence_position.pdf}
+        };
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \scriptsize
+      \begin{tikzpicture}
+        \node[draw=PrimaryBlue!40, fill=LightBlue, rounded corners=5pt, inner sep=5pt, text width=0.90\linewidth] {
+          {\bfseries\color{PrimaryBlue} Added to Thesis:}\\[1.5pt]
+          Sequence-level accuracy metrics (Table 4.7) and token accuracy across serialized document quartiles \texttt{Q1}-\texttt{Q4} (Fig.\ 4.5).
+        };
+      \end{tikzpicture}
+      \vspace{0.10cm}
+      \begin{itemize}\setlength{\itemsep}{3.5pt}
+        \item \textbf{Locates Layout Difficulty:} Uncovers a U-shaped curve on forms - headers (\texttt{Q1}) and footers (\texttt{Q4}) are regular, while dense mid-page multi-column grids (\texttt{Q2}-\texttt{Q3}) are hardest.
+        \item \textbf{Sequence-Wide Consistency:} On CORD \texttt{base}, our Full Model beats baseline and 3-module variants across \texttt{Q1}-\texttt{Q3}, nearly matching \texttt{large} baseline accuracy.
+        \item \textbf{Whole-Document Reliability:} Lifts full-receipt Document Exact Match to $\mathbf{82.00\%}$ ($+2.67\%$).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 19: HYPERPARAMETER SENSITIVITY ANALYSIS (SECTION 4.7)
+% ============================================================================
+\begin{frame}{Hyperparameter Sensitivity Analysis (Section 4.7)}
   \begin{columns}[c]
     \begin{column}{0.54\textwidth}
       \centering
-      \includegraphics[width=0.99\linewidth,height=0.73\textheight,keepaspectratio]{images/accuracy_across_sequence_position.png}
+      \begin{tikzpicture}
+        \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=3pt] {
+          \includegraphics[width=0.94\linewidth,height=0.70\textheight,keepaspectratio]{../en/figures/hyperparameter_weight_sensitivity.pdf}
+        };
+      \end{tikzpicture}
     \end{column}
     \begin{column}{0.44\textwidth}
-      \centering
-      {\scriptsize\bfseries\color{PrimaryBlue} Multi-Seed Sequence Task Metrics (\%)}\\[0.08cm]
-      \renewcommand{\arraystretch}{1.14}
-      \setlength{\tabcolsep}{2.4pt}
-      \resizebox{0.99\linewidth}{!}{%
-      \begin{tabular}{|l|c|c|c|c|}
-        \hline
-        \rowcolor{PrimaryBlue!15}
-        \textbf{Model} & \textbf{Tok.\ Acc} & \textbf{Ent.\ Ex.} & \textbf{Doc Ex.} & \textbf{Q1 / Q3} \\ \hline
-        FUNSD-\texttt{base} Base & $83.88$ & $91.38$ & $14.20$ & $85.9 / 82.2$ \\ \hline
-        FUNSD-\texttt{base} Cv2 & $83.77$ & $\mathbf{91.68}$ & $9.26$ & $84.9 / \mathbf{82.9}$ \\ \hline
-        FUNSD-\texttt{large} Base & $85.42$ & $92.28$ & $12.96$ & $87.5 / 83.1$ \\ \hline
-        \rowcolor{LightGreen}
-        \textbf{FUNSD-\texttt{large} Cv2} & $84.63$ & $\mathbf{93.67}$ & $12.35$ & $\mathbf{87.8} / 82.2$ \\ \hline\hline
-        CORD-\texttt{base} Base & $96.75$ & $96.64$ & $79.33$ & $97.2 / 97.7$ \\ \hline
-        \rowcolor{LightGreen}
-        \textbf{CORD-\texttt{base} Cv2} & $\mathbf{97.40}$ & $\mathbf{97.12}$ & $\mathbf{82.00}$ & $\mathbf{98.4 / 98.6}$ \\ \hline
-        CORD-\texttt{large} 3-Mod & $\mathbf{97.89}$ & $\mathbf{97.58}$ & $\mathbf{84.00}$ & $98.7 / 99.0$ \\ \hline
-        CORD-\texttt{large} Cv2 & $97.61$ & $97.38$ & $82.00$ & $98.5 / \mathbf{99.1}$ \\ \hline
-      \end{tabular}%
-      }
+      \scriptsize
+      \begin{tikzpicture}
+        \node[draw=PrimaryBlue!40, fill=LightBlue, rounded corners=5pt, inner sep=5pt, text width=0.90\linewidth] {
+          {\bfseries\color{PrimaryBlue} Added to Thesis:}\\[1.5pt]
+          Side-by-side 3-seed sweeps over $\lambda_{\text{bound}}$, $\lambda_{\text{cont}}$, and temperature $\tau$ on FUNSD and CORD (Table 4.9 \& Fig.\ 4.8).
+        };
+      \end{tikzpicture}
       \vspace{0.10cm}
-      \begin{itemize}\scriptsize\setlength{\itemsep}{2.5pt}
-        \item \textbf{CORD \texttt{base} Positional Jump:} Cv2 dominates \texttt{Q1} ($98.39\%$), \texttt{Q2} ($96.26\%$), and \texttt{Q3} ($98.62\%$), nearly matching \texttt{large} baseline.
-        \item \textbf{CORD \texttt{large} Peak:} Reaches $\mathbf{99.06\%}$ token accuracy in \texttt{Q3} (subtotal/total zone).
-      \end{itemize}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ============================================================================
-% SLIDE 19: EXPANDED 3-SEED HYPERPARAMETER SENSITIVITY (35 CELLS / 105 RUNS)
-% ============================================================================
-\begin{frame}{Expanded 3-Seed Hyperparameter Sensitivity (35 Cells, 105 Runs)}
-  \begin{columns}[c]
-    \begin{column}{0.61\textwidth}
-      \centering
-      \includegraphics[width=0.99\linewidth,height=0.76\textheight,keepaspectratio]{images/hyperparameter_weight_sensitivity.png}
-    \end{column}
-    \begin{column}{0.37\textwidth}
-      \footnotesize
       \begin{itemize}\setlength{\itemsep}{3.5pt}
-        \item \textbf{35 Cells $\times$ 3 Seeds = 105 Runs} across both FUNSD-\texttt{base} and CORD-\texttt{base}; \textbf{every single point beats baseline}.
-        \item \textbf{$\lambda_{\text{bound}} \in [0.02, 0.30]$:} Textbook inverted-U on FUNSD peaking across $0.10$--$0.20$ ($\mathbf{91.90\%}$ at $0.15$; peak SeqAcc $84.48\%$ at $0.10$).
-        \item \textbf{$\lambda_{\text{cont}} \in [0.002, 0.10]$:} Breaks $92\%$ on FUNSD ($\mathbf{92.03\%}$ at $0.10$); optimal gentle window on CORD at $0.002$--$0.015$ ($\mathbf{96.96\%}$--$\mathbf{97.01\%}$).
-        \item \textbf{$\tau \in [0.05, 0.30]$:} Nearly flat ($91.68$--$91.76\%$ FUNSD; $96.71$--$96.89\%$ CORD), confirming zero temperature fragility.
+        \item \textbf{Proves Deployment Robustness:} 100\% of tested configurations surpass baseline on both datasets - improvements do not depend on fragile tuning.
+        \item \textbf{Clear Domain Regimes:} $\lambda_{\text{bound}}$ peaks across $0.10$-$0.20$; noisy forms tolerate strong $\lambda_{\text{cont}}$ (up to $0.10$), while dense receipts favor gentle weights ($0.002$-$0.015$).
+        \item \textbf{Temperature Stability:} F1 varies by $<0.18\%$ across a $6\times$ $\tau$ span, confirming projector \& warmup stability.
       \end{itemize}
     \end{column}
   \end{columns}
 \end{frame}
 
 % ============================================================================
-% SLIDE 20: FEW-SHOT, SPAN-LENGTH (7+ TOKENS) & HARDWARE PROFILING
+% SLIDE 20: SAMPLE EFFICIENCY & SPAN-LENGTH ANALYSIS (SECTION 4.8)
 % ============================================================================
-\begin{frame}{Few-Shot Efficiency, Span-Length Diagnostics \& Hardware Profile}
+\begin{frame}{Sample Efficiency \& Span-Length Analysis (Section 4.8)}
   \begin{columns}[c]
-    \begin{column}{0.48\textwidth}
+    \begin{column}{0.53\textwidth}
       \centering
-      {\scriptsize\bfseries\color{PrimaryBlue} Few-Shot Efficiency (FUNSD \texttt{base})}\\[0.06cm]
-      \renewcommand{\arraystretch}{1.12}
-      \setlength{\tabcolsep}{3.0pt}
-      \resizebox{0.99\linewidth}{!}{%
-      \begin{tabular}{|l|c|c|c|}
-        \hline
-        \rowcolor{PrimaryBlue!15}
-        \textbf{Training Split} & \textbf{Baseline F1} & \textbf{Proposed F1} & $\Delta$ \textbf{Gain} \\ \hline
-        \rowcolor{LightGreen}
-        \textbf{25\% Data (37 docs)} & $81.95\%$ & $\mathbf{87.69\%}$ & $\mathbf{+5.74\%}$ \\ \hline
-        50\% Data (75 docs) & $84.59\%$ & $\mathbf{87.81\%}$ & $\mathbf{+3.22\%}$ \\ \hline
-        100\% Data (3 seeds) & $90.22\%$ & $\mathbf{91.72\%}$ & $\mathbf{+1.50\%}$ \\ \hline
-      \end{tabular}%
-      }
-      \vspace{0.16cm}
-      {\scriptsize\bfseries\color{PrimaryBlue} CMP 170HX FP16 Latency \& Peak VRAM}\\[0.06cm]
-      \resizebox{0.99\linewidth}{!}{%
-      \begin{tabular}{|l|c|c|c|}
-        \hline
-        \rowcolor{PrimaryBlue!15}
-        \textbf{Model} & \textbf{Params} & \textbf{Infer (ms)} & \textbf{VRAM (GB)} \\ \hline
-        \texttt{base} Base $\to$ Full & $125.3 \to 132.3\text{M}$ & $17.63 \to 20.22$ & $0.70 \to 0.74$ \\ \hline
-        \rowcolor{LightBlue}
-        \texttt{large} Base $\to$ Full & $356.0 \to 368.3\text{M}$ & $31.24 \to 33.45$ & $1.99 \to 2.05$ \\ \hline
-      \end{tabular}%
-      }
-      \vspace{0.08cm}
-      \par{\scriptsize\color{DarkSlate}\textbf{Deployment Overhead:} Auxiliary heads discarded at test time; HPE+SCM add just $\mathbf{+2.21\text{ ms/doc}}$ ($+63\text{ MB}$) on \texttt{large}.}
+      \begin{tikzpicture}
+        \node[draw=BorderGray, fill=white, rounded corners=6pt, line width=0.8pt, inner sep=3pt] {
+          \includegraphics[width=0.94\linewidth,height=0.66\textheight,keepaspectratio]{../en/figures/fig_fewshot_and_span_length.pdf}
+        };
+      \end{tikzpicture}
     \end{column}
-
-    \begin{column}{0.50\textwidth}
-      \centering
-      {\scriptsize\bfseries\color{PrimaryBlue} Stratified Span-Length F1 (CORD \texttt{base}, 3 Seeds, 1,309 Spans)}\\[0.08cm]
-      \renewcommand{\arraystretch}{1.15}
-      \setlength{\tabcolsep}{3.0pt}
-      \resizebox{0.99\linewidth}{!}{%
-      \begin{tabular}{|l|c|c|c|c|}
-        \hline
-        \rowcolor{PrimaryBlue!15}
-        \textbf{Span Length} & \textbf{Spans} & \textbf{Baseline} & \textbf{3-Mod} & \textbf{Cont.\ v2} \\ \hline
-        \texttt{1 token} & $631$ & $95.17\%$ & $96.37\%$ & $\mathbf{96.48\%}$ \\ \hline
-        \texttt{2 - 3 tokens} & $603$ & $97.45\%$ & $\mathbf{97.70\%}$ & $97.51\%$ \\ \hline
-        \texttt{4 - 6 tokens} & $71$ & $97.64\%$ & $\mathbf{97.65\%}$ & $97.41\%$ \\ \hline
-        \rowcolor{LightGreen}
-        \textbf{\texttt{7+ tokens}} & $\mathbf{4}$ & $\mathbf{69.05\%}$ & $75.00\%$ & $\mathbf{100.00\%}$ \\ \hline\hline
-        \multicolumn{2}{|l|}{\textbf{Split/Merge Errors}} & $7.7$ & $3.0$ & $\mathbf{3.0}$ ($\mathbf{-61\%}$) \\ \hline
-      \end{tabular}%
-      }
-      \vspace{0.12cm}
-      \begin{itemize}\footnotesize\setlength{\itemsep}{2.5pt}
-        \item \textbf{100\% on Long Entities ($7+$ tokens):} Contrastive v2 lifts CORD \texttt{base} from $69.05\%$ (baseline) and $75.00\%$ (3-mod) to a flawless $\mathbf{100.00 \pm 0.00\%}$ across all 3 seeds!
-        \item \textbf{61\% Fewer Split/Merge Errors:} Drops from $7.7 \to 3.0$ (\texttt{base}) and $6.0 \to 2.3$ (\texttt{large}).
+    \begin{column}{0.45\textwidth}
+      \scriptsize
+      \begin{tikzpicture}
+        \node[draw=PrimaryBlue!40, fill=LightBlue, rounded corners=5pt, inner sep=5pt, text width=0.90\linewidth] {
+          {\bfseries\color{PrimaryBlue} Added to Thesis:}\\[1.5pt]
+          Few-shot training splits ($25\%, 50\%, 100\%$, Table 4.10) and entity span-length stratification ($1$ to $7+$ tokens, Table 4.11 \& Fig.\ 4.9).
+        };
+      \end{tikzpicture}
+      \vspace{0.10cm}
+      \begin{itemize}\setlength{\itemsep}{4pt}
+        \item \textbf{Strong Annotation Efficiency:} Using just \textbf{25\% labeled forms} (37 docs), our model boosts F1 by $\mathbf{+5.74\%}$ ($81.95\% \to 87.69\%$), proving structural priors cut labeling cost.
+        \item \textbf{Eliminates Long-Span Drift:} Where baseline F1 drops to $69.05\%$ on long receipt spans ($7+$ tokens), our Full Model reaches $\mathbf{100.0\%}$ across all 3 seeds and cuts boundary errors by $61\%$.
       \end{itemize}
     \end{column}
   \end{columns}
 \end{frame}
 
 % ============================================================================
-% SLIDE 21: CLOSING SLIDE
+% SLIDE 21: THESIS STRUCTURE REFINEMENT & PAGE-COUNT SUMMARY
+% ============================================================================
+\begin{frame}{Thesis Structure Overview \& Page-Count Summary}
+  \begin{columns}[c]
+    \begin{column}{0.56\textwidth}
+      \centering
+      {\scriptsize\bfseries\color{PrimaryBlue} Manuscript Page Count: Counting vs.\ Not Counting Visuals}\\[0.08cm]
+      \renewcommand{\arraystretch}{1.20}
+      \setlength{\tabcolsep}{3.8pt}
+      \resizebox{0.98\linewidth}{!}{%
+      \begin{tabular}{|l|c|c|l|}
+        \hline
+        \rowcolor{PrimaryBlue!15}
+        \textbf{Thesis Section} & \textbf{With Visuals} & \textbf{Text Only} & \textbf{Visual Elements Included} \\ \hline
+        Front Matter (Roman \texttt{ii}-\texttt{xii} + Cover) & $13\text{ pp.}$ & $8\text{ pp.}$ & Acronyms table ($2\text{ pp.}$), LOF/LOT ($3\text{ pp.}$) \\ \hline
+        Preface (Unnumbered) & $2\text{ pp.}$ & $2\text{ pp.}$ & Pure text \\ \hline
+        Ch.\ 1: Introduction & $6\text{ pp.}$ & $6\text{ pp.}$ & Pure text \& problem formulation \\ \hline
+        Ch.\ 2: Background \& Related Work & $4\text{ pp.}$ & $4\text{ pp.}$ & $1$ diagram (Fig.\ 2.1 backbone) \\ \hline
+        Ch.\ 3: Methodology & $7\text{ pp.}$ & $6\text{ pp.}$ & $1$ diagram (Fig.\ 3.1 architecture) \\ \hline
+        Ch.\ 4: Experiments \& Results & $17\text{ pp.}$ & $7\text{ pp.}$ & $9$ charts/graphs + $11$ result tables \\ \hline
+        Conclusion (Unnumbered Section) & $3\text{ pp.}$ & $3\text{ pp.}$ & Findings, Limitations, Future Work \\ \hline
+        References (20 Citations) & $3\text{ pp.}$ & $3\text{ pp.}$ & Bibliography \\ \hline\hline
+        \rowcolor{LightGreen}
+        \textbf{Core Thesis Body (Preface - Concl.)} & $\mathbf{39\text{ pp.}}$ & $\mathbf{28\text{ pp.}}$ & $\mathbf{11\text{ pp.}}$ occupied by $22$ floats ($\sim 9.7\text{ pp.}$ net) \\ \hline
+        \rowcolor{LightBlue}
+        \textbf{Complete Thesis PDF (Total)} & $\mathbf{55\text{ pp.}}$ & $\mathbf{39\text{ pp.}}$ & $\mathbf{16\text{ pp.}}$ total visuals, tables \& lists \\ \hline
+      \end{tabular}%
+      }
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \scriptsize
+      \begin{tikzpicture}
+        \node[draw=SuccessGreen!60, fill=LightGreen, rounded corners=5pt, inner sep=5pt, text width=0.90\linewidth] {
+          {\bfseries\color{SuccessGreen} Visual \& Tabular Inventory (23 Items):}\\[2pt]
+          $\bullet$ \textbf{2 Architecture Diagrams} (Ch.\ 2 \& Ch.\ 3)\\
+          $\bullet$ \textbf{9 Empirical Charts/Heatmaps} (Ch.\ 4, $\sim 5.1\text{ pp.}$)\\
+          $\bullet$ \textbf{11 Result Tables} ($\sim 4.6\text{ pp.}$) + \textbf{1 Acronyms Table} ($2\text{ pp.}$)
+        };
+      \end{tikzpicture}
+      \vspace{0.10cm}
+      \begin{itemize}\setlength{\itemsep}{3.5pt}
+        \item \textbf{Standalone Conclusion:} Unnumbered independent section matching \textit{Preface} and \textit{Abstract}.
+        \item \textbf{Clean Visual Layout:} Concise headings, vertical column charts (Figs.\ 4.1 \& 4.6), split \texttt{base}/\texttt{large} ablation tables, and zero margin overflows.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 22: CLOSING SLIDE
 % ============================================================================
 \begin{frame}[plain]
   \begin{center}
