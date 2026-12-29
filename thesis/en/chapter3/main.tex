@@ -47,7 +47,7 @@ Each discrete index is mapped to a $128$-dimensional learnable embedding via loo
 \section{Segment Context Module}
 \label{sec:method_scm}
 
-Let $\mathbf{H} = (\mathbf{h}_1, \dots, \mathbf{h}_L) \in \mathbb{R}^{L \times d}$ and $\mathbf{H}^{\text{img}} = (\mathbf{h}_0^{\text{img}}, \mathbf{h}_1^{\text{img}}, \dots, \mathbf{h}_M^{\text{img}}) \in \mathbb{R}^{(M+1) \times d}$ denote the contextualized text and visual patch hidden states emitted by the final layer of the LayoutLMv3 encoder. To eliminate intra-segment label jitter within multi-word entities and enable long-range key-value binding across reading lines, SCM processes $\mathbf{H}$ in three steps:
+Let $\mathbf{H} = (\mathbf{h}_1, \dots, \mathbf{h}_L) \in \mathbb{R}^{L \times d}$ and $\mathbf{H}^{\text{img}} = (\mathbf{h}_0^{\text{img}}, \mathbf{h}_1^{\text{img}}, \dots, \mathbf{h}_M^{\text{img}}) \in \mathbb{R}^{(M+1) \times d}$ denote the contextualized text and visual patch hidden states emitted by the final layer of the LayoutLMv3 encoder. To reduce intra-segment label jitter within multi-word entities and enable inter-segment context propagation across adjacent reading lines, SCM processes $\mathbf{H}$ in three steps:
 \begin{enumerate}
     \item \textbf{Intra-Segment Mean Pooling:}
     Given the OCR segment assignment $s_i \in \{0, \dots, S-1\}$, let $\mathcal{S}_k = \{i \in \{1, \dots, L\} \mid s_i = k\}$ denote the token indices belonging to segment $k$. Constituent token states are aggregated into a compact segment representation $\mathbf{s}_k \in \mathbb{R}^d$:
@@ -81,9 +81,9 @@ Because $\mathcal{L}_{\text{CE}}$ evaluates each token position independently an
 \begin{equation}
     \mathcal{P}_{\text{intra}} = \left\{ (i, i+1) \;\middle|\; s_i = s_{i+1} \;\wedge\; i, i+1 \in \mathcal{V}_{\text{valid}} \right\}.
 \end{equation}
-For each pair $(i, i+1) \in \mathcal{P}_{\text{intra}}$, a two-layer bottleneck MLP (\texttt{boundary\_detector}: $2d \to d/2 \to 1$ with GELU activation) predicts the probability of an entity boundary transition:
+For each pair $(i, i+1) \in \mathcal{P}_{\text{intra}}$, a two-layer MLP (\texttt{boundary\_classifier}: $2d \to d \to 1$ with ReLU activation) predicts the probability of an entity boundary transition:
 \begin{equation}
-    p_{i, i+1}^{\text{bound}} = \sigma\!\left(\mathbf{W}_2 \, \text{GELU}\big(\mathbf{W}_1 [\mathbf{h}_i^{\text{final}} \;\|\; \mathbf{h}_{i+1}^{\text{final}}] + \mathbf{b}_1\big) + b_2\right).
+    p_{i, i+1}^{\text{bound}} = \sigma\!\left(\mathbf{W}_2 \, \text{ReLU}\big(\mathbf{W}_1 [\mathbf{h}_i^{\text{final}} \;\|\; \mathbf{h}_{i+1}^{\text{final}}] + \mathbf{b}_1\big) + b_2\right).
 \end{equation}
 The ground-truth transition target $t_{i, i+1}^{\text{bound}} \in \{0, 1\}$ is set to $1$ if and only if token $i+1$ starts a new entity (\texttt{B-} tag) or switches semantic category relative to token $i$ ($y_i \neq y_{i+1}$ and $y_{i+1}$ is not the matching \texttt{I-} continuation of $y_i$). The Intra-Line Boundary Loss $\mathcal{L}_{\text{bound}}$ is computed as the binary cross-entropy between $p_{i, i+1}^{\text{bound}}$ and $t_{i, i+1}^{\text{bound}}$ averaged over $\mathcal{P}_{\text{intra}}$.
 
@@ -94,7 +94,7 @@ While visual patch tokens capture font weight, text scale, and layout borders, f
 
 To turn cross-modal contrastive learning into a consistent performance gain, I refine $\mathcal{L}_{\text{cont}}$ through five coordinated mechanisms:
 \begin{enumerate}
-    \item \textbf{Pre-SCM Text Projection via 2-Layer MLP Heads:} Contrastive alignment is applied strictly to pre-SCM backbone states $\mathbf{h}_i$ (leaving post-SCM boundary states unperturbed) through non-linear two-layer MLP projectors ($\text{Linear}(d \to d) \to \text{LayerNorm} \to \text{GELU} \to \text{Linear}(d \to 128)$) trained at a dedicated learning rate ($\eta_{\text{cont}} = 1 \times 10^{-4}$ vs.\ $\eta_{\text{head}} = 5 \times 10^{-4}$):
+    \item \textbf{Pre-SCM Text Projection via 2-Layer MLP Heads:} Contrastive alignment is applied strictly to pre-SCM backbone states $\mathbf{h}_i$ (leaving post-SCM boundary states unperturbed) through non-linear two-layer MLP projectors ($\text{Linear}(d \to d/2) \to \text{LayerNorm} \to \text{GELU} \to \text{Linear}(d/2 \to 128)$) trained at a dedicated learning rate ($\eta_{\text{cont}} = 1 \times 10^{-4}$ vs.\ $\eta_{\text{head}} = 5 \times 10^{-4}$):
     \begin{equation}
         \mathbf{z}_i^{\text{text}} = \frac{\phi_{\text{text}}(\mathbf{h}_i)}{\|\phi_{\text{text}}(\mathbf{h}_i)\|_2}, \qquad
         \mathbf{z}_p^{\text{img}} = \frac{\phi_{\text{img}}\big(\text{stop-grad}(\mathbf{h}_p^{\text{img}})\big)}{\|\phi_{\text{img}}\big(\text{stop-grad}(\mathbf{h}_p^{\text{img}})\big)\|_2}.
@@ -122,4 +122,4 @@ During fine-tuning, all active modules are optimized jointly in a single end-to-
     \mathcal{L}_{\text{total}}(t) = \mathcal{L}_{\text{CE}} + \lambda_{\text{bound}} \, \mathcal{L}_{\text{bound}} + r(t) \, \lambda_{\text{cont}} \, \mathcal{L}_{\text{cont}},
     \label{eq:total_loss}
 \end{equation}
-with default weights $\lambda_{\text{bound}} = 0.10$, $\tau = 0.10$, and dataset-calibrated $\lambda_{\text{cont}}$ ($0.03$ on FUNSD and $0.015$ on CORD, analyzed across the sensitivity sweep in Section~\ref{sec:sensitivity_analysis}). At inference time, \texttt{boundary\_detector}, $\phi_{\text{text}}$, and $\phi_{\text{img}}$ are bypassed entirely, and entity predictions are decoded directly via $\hat{y}_i = \arg\max_y z_{i,y}$.
+with default weights $\lambda_{\text{bound}} = 0.10$, $\tau = 0.10$, and dataset-calibrated $\lambda_{\text{cont}}$ ($0.03$ on FUNSD and $0.015$ on CORD, analyzed across the sensitivity sweep in Section~\ref{sec:sensitivity_analysis}). At inference time, \texttt{boundary\_classifier}, $\phi_{\text{text}}$, and $\phi_{\text{img}}$ are bypassed entirely, and entity predictions are decoded directly via $\hat{y}_i = \arg\max_y z_{i,y}$.

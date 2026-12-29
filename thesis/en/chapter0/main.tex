@@ -6,7 +6,7 @@ Automating structured data extraction from scanned administrative forms, tax dec
 While multimodal Vision-Language Transformers such as LayoutLMv3 unify subword tokens, 2D bounding coordinates, and linear image patch projections within a single backbone, adapting the baseline model directly to downstream Key Information Extraction (KIE) exposes three recurring structural limitations:
 \begin{enumerate}
     \item \textbf{Cross-column coordinate ambiguity:} Embedding $(x_0, y_0, x_1, y_1)$ as flat coordinates makes it difficult to determine text column coordinates and provides no explicit inductive bias for reading lines, multi-column boundaries, or paragraph blocks.
-    \item \textbf{Intra-segment label jitter and key - value disconnection:} Processing and classifying each subword token in isolation frequently yields conflicting entity tags inside a single multi-token phrase and disconnects key - value pairs.
+    \item \textbf{Intra-segment label jitter and weak inter-segment context:} Processing and classifying each subword token in isolation frequently yields conflicting entity tags inside a single multi-token phrase and weakens context propagation across adjacent reading lines.
     \item \textbf{Intra-line boundary bleeding:} When adjacent entities such as a field prompt and its filled value appear consecutively on the same horizontal line (e.g., \texttt{TO: George Baroody}), standard token cross-entropy frequently merges both spans into a single entity.
 \end{enumerate}
 
@@ -17,6 +17,6 @@ This thesis is organized as follows:
     \item \textbf{Chapter 1 (Introduction):} Formulates the VRD Key Information Extraction problem, specifies the multimodal inputs and structured entity outputs, outlines industrial applications, and summarizes my contributions.
     \item \textbf{Chapter 2 (Background and Related Work):} Reviews multimodal document representation, 2D spatial-aware attention, the LayoutLM architecture family, and related structural and contrastive tuning methods.
     \item \textbf{Chapter 3 (Methodology):} Presents the mathematical formulation and architectural design of HPE, SCM, Intra-Line Boundary Loss, and Cross-Modal Contrastive Loss.
-    \item \textbf{Chapter 4 (Experiments and Results):} Details my experimental setup on 2x NVIDIA A100 GPUs (80 GB VRAM each), multi-seed evaluation on FUNSD and CORD, ablation studies, confusion matrix and sequence accuracy analysis, error breakdown, hyperparameter sensitivity, sample efficiency, and span-length analysis.
+    \item \textbf{Chapter 4 (Experiments and Results):} Details my experimental setup on 2x NVIDIA A100 GPUs (80 GB VRAM each), multi-seed evaluation and prior-method comparisons on FUNSD and CORD, ablation studies, confusion matrix and sequence accuracy analysis, error breakdown, hyperparameter sensitivity, sample efficiency, span-length analysis, and computational overhead profiling.
     \item \textbf{Conclusion:} Summarizes the main findings of my research, analyzes architectural limitations, and outlines directions for future work.
 \end{itemize}

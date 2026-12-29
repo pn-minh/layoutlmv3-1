@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+# coding=utf-8
+"""
+Turnkey Autonomous Vast.ai Orchestrator for Examiner-Revision Follow-Up Experiments.
+
+Runs completely unattended inside tmux/nohup on 2x NVIDIA A100 (or any 1x/2x CUDA GPU):
+  Stage 1 — Leakage-Free Progressive Ablation (FUNSD & CORD, Base & Large, 3 seeds):
+      Modes: baseline -> scm_only -> scm_hpe -> full (3-mod) -> contrastive_v2_best (4-mod)
+      Protocol: USE_HELDOUT_VAL=1 (FUNSD 85/15 train/val -> untouched 50 test;
+                CORD official 100 dev -> untouched 100 test).
+      Saves best_model checkpoints on base (seed 42) for OCR stress testing.
+
+  Stage 2 — Third Benchmark Dataset: SROIE (ICDAR 2019 Scanned Receipts, 3 seeds):
+      Protocol: 90/10 train/val (563 train / 63 val -> untouched 347 test).
+      Runs base & large across baseline, scm_only, full, and contrastive_v2_best.
+
+  Stage 3 — Diagnostics, 5-Stage Computational Profiling & OCR Stress Test:
+      - scripts/run_latency_vram_benchmark.py (5 progressive stages, base & large)
+      - scripts/run_span_length_eval.py (FUNSD, CORD, SROIE + 4+ combined bucket)
+      - scripts/run_ocr_stress_test.py (skew 0-15 deg & col merge 0-50% w/ & w/o fallback)
+
+  Stage 4 — Archive & Auto-Sync:
+      Packages Examiner_FollowUp_All_Results.zip (summaries, cleanval JSONs, final-step JSONs,
+      diagnostics, stress test reports, logs) and uploads to Google Drive + Sheets.
+      Optionally auto-destroys the Vast.ai instance when AUTO_DESTROY=1.
+"""
+import base64
+import datetime
+import json
+import os
+import queue
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+from pathlib import Path
+from typing import Dict, List, Optional
+
+WEBHOOK_URL = os.environ.get(
+    "WEBHOOK_URL",
+    "https://script.google.com/macros/s/AKfycbyTnMY4wH9BwXUeNKKWqUdL_BClo-8ai76o70kQM0sT-nh7wv9oN64BpumGGAoalhSM1w/exec",
+)
+GDRIVE_SUBFOLDER = os.environ.get("GDRIVE_SUBFOLDER", "Experiments & Logs")
+MAX_WALLCLOCK_HOURS = float(os.environ.get("MAX_WALLCLOCK_HOURS", "10.0"))
+AUTO_DESTROY = os.environ.get("AUTO_DESTROY", "1").strip() in ("1", "true", "True", "yes")
+OFFLINE_MODE = os.environ.get("OFFLINE_MODE", "0").strip() in ("1", "true", "True", "yes")
+BASE_JOBS_PER_GPU = int(os.environ.get("BASE_JOBS_PER_GPU", "2"))
+LARGE_JOBS_PER_GPU = int(os.environ.get("LARGE_JOBS_PER_GPU", "1"))
+CELL_TIMEOUT_SEC = int(os.environ.get("CELL_TIMEOUT_SEC", "10800"))
+
+WORKSPACE_DIR = Path(os.environ.get("WORKSPACE_DIR", "/workspace"))
+REPO_DIR = Path(os.environ.get("REPO_DIR", str(WORKSPACE_DIR / "layoutlmv3-1")))
+LAYOUT_DIR = REPO_DIR / "layoutlmv3"
+LOG_DIR = LAYOUT_DIR / "logs"
+CLEANVAL_DIR = LOG_DIR / "cleanval"
+RUNNER_LOG = WORKSPACE_DIR / "vast_examiner_runner.log"
+LIVE_STATUS_PATH = WORKSPACE_DIR / "live_examiner_status.json"
+INSTANCE_ID_FILE = WORKSPACE_DIR / "vast_instance_id.txt"
+
+LOG_LOCK = threading.RLock()
+STATE = {
+    "pipeline_status": "INITIALIZING",
+    "start_time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    "start_epoch": time.time(),
+    "completed_jobs": [],
+    "failed_jobs": [],
+    "skipped_due_to_budget": [],
+    "active_workers": {},
+}
+
+# Verified winning contrastive hyperparameters from prior CORD screening
+WINNING_CONT_ENV = {
+    "CONT_V2_SUP_WEIGHT": os.environ.get("CONT_V2_SUP_WEIGHT", "1.00"),
+    "CONT_V2_ENTITY_ONLY": os.environ.get("CONT_V2_ENTITY_ONLY", "False"),
+    "CONT_V2_LR": os.environ.get("CONT_V2_LR", "1e-4"),
+    "CONT_V2_WARMUP": os.environ.get("CONT_V2_WARMUP", "0.15"),
+    "CONT_V2_TAU": os.environ.get("CONT_V2_TAU", "0.10"),
+}
+
+
+def log(msg: str):
+    ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    line = f"[{ts}] {msg}"
+    with LOG_LOCK:
+        print(line, flush=True)
+        try:
+            RUNNER_LOG.parent.mkdir(parents=True, exist_ok=True)
+            with open(RUNNER_LOG, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except Exception:
+            pass
+
+
+def elapsed_hours() -> float:
+    return (time.time() - STATE["start_epoch"]) / 3600.0
+
+
+def has_budget() -> bool:
+    return (MAX_WALLCLOCK_HOURS * 3600.0 - (time.time() - STATE["start_epoch"])) > 1200.0
+
+
+def detect_gpu_count() -> int:
+    try:
+        r = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=5)
+        if r.returncode == 0:
+            lines = [ln for ln in r.stdout.strip().splitlines() if ln.strip().startswith("GPU ")]
+            if lines:
+                return len(lines)
+    except Exception:
+        pass
+    return 1
+
+
+def write_status():
+    try:
+        STATE["elapsed_hours"] = round(elapsed_hours(), 3)
+        LIVE_STATUS_PATH.write_text(json.dumps(STATE, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def upload_to_gdrive(file_path: Path, subfolder: str = GDRIVE_SUBFOLDER, max_retries: int = 5) -> bool:
+    if OFFLINE_MODE or not file_path.exists():
+        return file_path.exists()
+    import requests
+
+    payload = {
+        "action": "upload_pdf",
+        "filename": file_path.name,
+        "subfolder": subfolder,
+        "pdfBase64": base64.b64encode(file_path.read_bytes()).decode("utf-8"),
+    }
+    for attempt in range(1, max_retries + 1):
+        try:
+            r = requests.post(WEBHOOK_URL, json=payload, timeout=180)
+            if r.status_code == 200 and '"status":"success"' in r.text.replace(" ", ""):
+                log(f"[UPLOAD OK] {file_path.name} -> Google Drive ({subfolder})")
+                return True
+            log(f"[UPLOAD RETRY {attempt}] {file_path.name}: HTTP {r.status_code} {r.text[:160]}")
+        except Exception as e:
+            log(f"[UPLOAD RETRY {attempt}] {file_path.name}: {e}")
+        time.sleep(min(30, 5 * attempt))
+    return False
+
+
+def run_job(job: Dict, gpu_id: int) -> bool:
+    jid = job["id"]
+    env = os.environ.copy()
+    env.update(WINNING_CONT_ENV)
+    env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+    env["USE_HELDOUT_VAL"] = "1"
+    env["CLEANVAL_LOG_SUBDIR"] = "1"
+    env["SEEDS_OVERRIDE"] = job.get("seeds", "42 123 1993")
+    env["SAVE_BEST_CHECKPOINT"] = "1" if job.get("save_ckpt", False) else "0"
+    env["SHARED_HF_CACHE"] = "/dev/shm/hf_shared_cache"
+    if job["dataset"] in ("cord", "sroie"):
+        env["CONT_V2_LAMBDA"] = "0.015"
+    else:
+        env["CONT_V2_LAMBDA"] = "0.03"
+
+    log_path = Path(f"/tmp/examiner_{jid}.log")
+    cmd = ["bash", "scripts/run_ablation_suite.sh", job["dataset"], job["variant"], job["mode"]]
+    log(f"[START GPU {gpu_id}] {jid}: {' '.join(cmd)}")
+    STATE["active_workers"][f"gpu{gpu_id}_{jid}"] = {"job_id": jid, "started_at": time.time()}
+    write_status()
+
+    t0 = time.time()
+    ok = False
+    try:
+        with open(log_path, "w", encoding="utf-8") as lf:
+            proc = subprocess.Popen(cmd, cwd=str(LAYOUT_DIR), env=env, stdout=lf, stderr=subprocess.STDOUT)
+            rc = proc.wait(timeout=CELL_TIMEOUT_SEC)
+        ok = (rc == 0)
+        log(f"[{'DONE' if ok else 'FAIL'} GPU {gpu_id}] {jid} rc={rc} elapsed={time.time()-t0:.1f}s")
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        log(f"[TIMEOUT GPU {gpu_id}] {jid} exceeded {CELL_TIMEOUT_SEC}s")
+    except Exception as e:
+        log(f"[ERROR GPU {gpu_id}] {jid}: {e}")
+    finally:
+        STATE["active_workers"].pop(f"gpu{gpu_id}_{jid}", None)
+        if ok:
+            STATE["completed_jobs"].append(jid)
+        else:
+            STATE["failed_jobs"].append(jid)
+        write_status()
+    return ok
+
+
+def run_stage(stage_name: str, jobs: List[Dict], num_gpus: int, jobs_per_gpu: int):
+    log(f"\n================ {stage_name} ({len(jobs)} jobs) ================")
+    STATE["pipeline_status"] = stage_name
+    write_status()
+
+    q = queue.Queue()
+    for j in jobs:
+        q.put(j)
+
+    def worker(gpu_id: int):
+        while True:
+            try:
+                job = q.get_nowait()
+            except queue.Empty:
+                return
+            if not has_budget():
+                STATE["skipped_due_to_budget"].append(job["id"])
+                q.task_done()
+                continue
+            run_job(job, gpu_id)
+            q.task_done()
+
+    threads = []
+    for g in range(num_gpus):
+        for _ in range(max(1, jobs_per_gpu)):
+            t = threading.Thread(target=worker, args=(g,), daemon=True)
+            t.start()
+            threads.append(t)
+    for t in threads:
+        t.join()
+
+
+def run_stage3_and_upload() -> bool:
+    STATE["pipeline_status"] = "STAGE_3_DIAGNOSTICS_AND_UPLOAD"
+    write_status()
+    py = sys.executable
+
+    # 1. 5-stage parameter / latency / throughput / VRAM benchmark
+    bench_script = LAYOUT_DIR / "scripts" / "run_latency_vram_benchmark.py"
+    if bench_script.exists():
+        res = subprocess.run([py, str(bench_script)], cwd=str(LAYOUT_DIR), capture_output=True, text=True, timeout=600)
+        log(f"[BENCHMARK] rc={res.returncode}\n{res.stdout.strip()}")
+
+    # 2. Multi-dataset span-length evaluation (FUNSD, CORD, SROIE + 4+ bucket)
+    span_env = os.environ.copy()
+    span_env["SPAN_LOGS_DIR"] = str(CLEANVAL_DIR)
+    span_script = LAYOUT_DIR / "scripts" / "run_span_length_eval.py"
+    if span_script.exists():
+        res = subprocess.run([py, str(span_script)], cwd=str(LAYOUT_DIR), env=span_env, capture_output=True, text=True, timeout=600)
+        log(f"[SPAN EVAL] rc={res.returncode}\n{res.stdout.strip()}")
+
+    # 3. OCR skew & cross-column merging stress test + adaptive geometric fallback
+    stress_script = LAYOUT_DIR / "scripts" / "run_ocr_stress_test.py"
+    if stress_script.exists():
+        res = subprocess.run([py, str(stress_script)], cwd=str(LAYOUT_DIR), capture_output=True, text=True, timeout=1800)
+        log(f"[STRESS TEST] rc={res.returncode}\n{res.stdout.strip()}")
+
+    # 4. Package Examiner_FollowUp_All_Results.zip
+    zip_path = WORKSPACE_DIR / "Examiner_FollowUp_All_Results.zip"
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for base, prefix in [(LOG_DIR, "logs"), (CLEANVAL_DIR, "cleanval")]:
+            if not base.exists():
+                continue
+            for p in sorted(base.rglob("*")):
+                if p.is_file() and p.suffix in (".json", ".md", ".txt", ".png"):
+                    # Skip huge binaries / checkpoints
+                    if p.stat().st_size > 25 * 1024 * 1024:
+                        continue
+                    rel = p.relative_to(base)
+                    zf.write(p, arcname=f"{prefix}/{rel}")
+        for lf in sorted(Path("/tmp").glob("examiner_*.log")):
+            zf.write(lf, arcname=f"worker_logs/{lf.name}")
+        if RUNNER_LOG.exists():
+            zf.write(RUNNER_LOG, arcname=RUNNER_LOG.name)
+        if LIVE_STATUS_PATH.exists():
+            zf.write(LIVE_STATUS_PATH, arcname=LIVE_STATUS_PATH.name)
+
+    log(f"[ARCHIVE] Created {zip_path} ({zip_path.stat().st_size / (1024 * 1024):.2f} MB)")
+    ok = upload_to_gdrive(zip_path)
+    for extra in [LOG_DIR / "ocr_stress_test_results.md", LOG_DIR / "latency_vram_benchmark.json"]:
+        if extra.exists():
+            upload_to_gdrive(extra)
+    return ok
+
+
+def detect_instance_id() -> Optional[str]:
+    if INSTANCE_ID_FILE.exists():
+        v = INSTANCE_ID_FILE.read_text(encoding="utf-8").strip()
+        if v.isdigit():
+            return v
+    for k in ["VAST_INSTANCE_ID", "CONTAINER_ID", "VAST_CONTAINERLABEL", "CONTAINER_LABEL"]:
+        v = os.environ.get(k, "")
+        m = re.search(r"(\d{5,})", v)
+        if m:
+            return m.group(1)
+    return None
+
+
+def self_destruct():
+    if not AUTO_DESTROY:
+        log("[SELF-DESTRUCT] AUTO_DESTROY=0; leaving instance running.")
+        return
+    inst_id = detect_instance_id()
+    key = os.environ.get("CONTAINER_API_KEY", "") or os.environ.get("VAST_API_KEY", "")
+    if not inst_id or not key:
+        log(f"[WARN] Missing instance ID ({inst_id}) or API key; destroy manually.")
+        return
+    import requests
+
+    try:
+        r = requests.delete(f"https://console.vast.ai/api/v0/instances/{inst_id}/?api_key={key}", timeout=25)
+        log(f"[SELF-DESTRUCT] DELETE {inst_id} -> HTTP {r.status_code}")
+    except Exception as e:
+        log(f"[WARN] Self-destruct REST call failed: {e}")
+
+
+def main():
+    num_gpus = detect_gpu_count()
+    log(
+        f"[EXAMINER RUNNER] GPUs={num_gpus} | Base/GPU={BASE_JOBS_PER_GPU} | "
+        f"Large/GPU={LARGE_JOBS_PER_GPU} | MaxHours={MAX_WALLCLOCK_HOURS} | AutoDestroy={AUTO_DESTROY}"
+    )
+
+    try:
+        # Stage 1A: Leakage-free progressive ablation on FUNSD-base & CORD-base (save seed42 ckpt for stress test)
+        s1_base = [
+            {"id": "funsd_base_baseline", "dataset": "funsd", "variant": "base", "mode": "baseline",            "save_ckpt": True},
+            {"id": "funsd_base_scm",      "dataset": "funsd", "variant": "base", "mode": "scm_only",            "save_ckpt": True},
+            {"id": "funsd_base_scm_hpe",  "dataset": "funsd", "variant": "base", "mode": "scm_hpe"},
+            {"id": "funsd_base_full",     "dataset": "funsd", "variant": "base", "mode": "full"},
+            {"id": "funsd_base_4mod",     "dataset": "funsd", "variant": "base", "mode": "contrastive_v2_best", "save_ckpt": True},
+            {"id": "cord_base_baseline",  "dataset": "cord",  "variant": "base", "mode": "baseline",            "save_ckpt": True},
+            {"id": "cord_base_scm",       "dataset": "cord",  "variant": "base", "mode": "scm_only",            "save_ckpt": True},
+            {"id": "cord_base_scm_hpe",   "dataset": "cord",  "variant": "base", "mode": "scm_hpe"},
+            {"id": "cord_base_full",      "dataset": "cord",  "variant": "base", "mode": "full"},
+            {"id": "cord_base_4mod",      "dataset": "cord",  "variant": "base", "mode": "contrastive_v2_best", "save_ckpt": True},
+        ]
+        run_stage("STAGE_1A_CLEANVAL_BASE_PROGRESSIVE", s1_base, num_gpus, BASE_JOBS_PER_GPU)
+
+        # Stage 1B: Leakage-free progressive ablation on FUNSD-large & CORD-large
+        s1_large = [
+            {"id": "funsd_large_baseline", "dataset": "funsd", "variant": "large", "mode": "baseline"},
+            {"id": "funsd_large_scm",      "dataset": "funsd", "variant": "large", "mode": "scm_only"},
+            {"id": "funsd_large_scm_hpe",  "dataset": "funsd", "variant": "large", "mode": "scm_hpe"},
+            {"id": "funsd_large_full",     "dataset": "funsd", "variant": "large", "mode": "full"},
+            {"id": "funsd_large_4mod",     "dataset": "funsd", "variant": "large", "mode": "contrastive_v2_best"},
+            {"id": "cord_large_baseline",  "dataset": "cord",  "variant": "large", "mode": "baseline"},
+            {"id": "cord_large_scm",       "dataset": "cord",  "variant": "large", "mode": "scm_only"},
+            {"id": "cord_large_scm_hpe",   "dataset": "cord",  "variant": "large", "mode": "scm_hpe"},
+            {"id": "cord_large_full",      "dataset": "cord",  "variant": "large", "mode": "full"},
+            {"id": "cord_large_4mod",      "dataset": "cord",  "variant": "large", "mode": "contrastive_v2_best"},
+        ]
+        run_stage("STAGE_1B_CLEANVAL_LARGE_PROGRESSIVE", s1_large, num_gpus, LARGE_JOBS_PER_GPU)
+
+        # Stage 2: Third Benchmark Dataset — SROIE (90/10 train/val -> 347 untouched test)
+        s2_base = [
+            {"id": "sroie_base_baseline", "dataset": "sroie", "variant": "base", "mode": "baseline"},
+            {"id": "sroie_base_scm",      "dataset": "sroie", "variant": "base", "mode": "scm_only"},
+            {"id": "sroie_base_full",     "dataset": "sroie", "variant": "base", "mode": "full"},
+            {"id": "sroie_base_4mod",     "dataset": "sroie", "variant": "base", "mode": "contrastive_v2_best"},
+        ]
+        run_stage("STAGE_2A_SROIE_BASE", s2_base, num_gpus, BASE_JOBS_PER_GPU)
+
+        s2_large = [
+            {"id": "sroie_large_baseline", "dataset": "sroie", "variant": "large", "mode": "baseline"},
+            {"id": "sroie_large_scm",      "dataset": "sroie", "variant": "large", "mode": "scm_only"},
+            {"id": "sroie_large_full",     "dataset": "sroie", "variant": "large", "mode": "full"},
+            {"id": "sroie_large_4mod",     "dataset": "sroie", "variant": "large", "mode": "contrastive_v2_best"},
+        ]
+        run_stage("STAGE_2B_SROIE_LARGE", s2_large, num_gpus, LARGE_JOBS_PER_GPU)
+    finally:
+        ok = run_stage3_and_upload()
+        STATE["pipeline_status"] = "COMPLETE" if ok else "COMPLETE_UPLOAD_WARN"
+        write_status()
+        if ok:
+            self_destruct()
+
+
+if __name__ == "__main__":
+    main()

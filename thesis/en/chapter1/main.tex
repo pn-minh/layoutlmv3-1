@@ -11,8 +11,8 @@ Pre-trained multimodal Transformers, most notably LayoutLMv3 \cite{huang2022layo
     \item \textbf{Cross-Column Coordinate Ambiguity:}
     Baseline LayoutLMv3 embeds normalized bounding coordinates $(x_0, y_0, x_1, y_1)$ as flat positions independently along each axis. Tokens located in separate vertical columns that share similar $y$-coordinates receive nearly identical vertical embeddings, while tokens in multi-row paragraphs lack explicit block grouping. Consequently, self-attention faces difficulty in determining text column coordinates and must infer reading lines, column boundaries, and logical blocks entirely from raw coordinate numbers.
 
-    \item \textbf{Intra-Segment Label Jitter and Key - Value Disconnection:}
-    Processing and classifying each subword token in isolation without an explicit line-segment representation frequently causes prediction drift across multi-token phrases (e.g., switching between \texttt{I-ANSWER} and \texttt{I-QUESTION} mid-sentence) and disconnects semantic key - value pairs across adjacent segments.
+    \item \textbf{Intra-Segment Label Jitter and Weak Inter-Segment Context Propagation:}
+    Processing and classifying each subword token in isolation without an explicit line-segment representation frequently causes prediction drift across multi-token phrases (e.g., switching between \texttt{I-ANSWER} and \texttt{I-QUESTION} mid-sentence) and limits semantic context propagation across adjacent reading lines.
 
     \item \textbf{Intra-Line Entity Span Bleeding:}
     In compact forms and thermal receipts, distinct semantic entities frequently appear side by side on the same horizontal reading line - for example, an inline prompt followed immediately by its value (\texttt{TO: George Baroody}) or a dense receipt row containing quantity, item name, and price. Standard token-wise cross-entropy applies no pairwise transition penalty between adjacent intra-line tokens, causing neighboring spans on the same line to merge into a single erroneous entity.
@@ -56,6 +56,8 @@ At inference time, the model $f_{\Theta}(\mathcal{D})$ produces two hierarchical
     where each extracted tuple contains the token span boundaries, semantic category $c_k \in \mathcal{C}$, reconstructed surface string, and merged bounding box - directly serializable into JSON records for downstream database or ERP ingestion.
 \end{enumerate}
 
+\noindent\textit{Task Scope Note:} Consistent with the standard FUNSD and CORD entity-labeling benchmarks, this thesis targets \textbf{Semantic Entity Recognition (SER)} - identifying exact entity spans and semantic types - rather than explicit pairwise \textbf{Relation Extraction (RE)} or entity-linking graph prediction (e.g., outputting directed edges $(e_i, e_j)$ linking a specific \texttt{QUESTION} node to its corresponding \texttt{ANSWER} node). Any references to inter-segment context propagation denote implicit conditioning of token classification states on neighboring line segments, not explicit relational edge extraction.
+
 \section{Applications}
 \label{sec:real_world_applications}
 
@@ -86,7 +88,7 @@ The main contributions of my graduation thesis are summarized as follows:
     I design a deterministic spatial clustering pipeline that decomposes 2D word boxes into reading lines ($id_l$), vertical columns ($id_c$), and logical blocks ($id_b$), projecting their concatenated embeddings into the token stream prior to multimodal self-attention.
 
     \item \textbf{Segment Context Module (SCM):}
-    I introduce a lightweight segment-level Transformer encoder over mean-pooled OCR line representations, stabilized by a learnable ReZero residual gate $g$ and paired with a binary segment-onset indicator embedding $\mathbf{e}_{\text{first}}(f_i)$ to eliminate intra-segment label jitter and propagate key-value context across lines.
+    I introduce a lightweight segment-level Transformer encoder over mean-pooled OCR line representations, stabilized by a learnable ReZero residual gate $g$ and paired with a binary segment-onset indicator embedding $\mathbf{e}_{\text{first}}(f_i)$ to eliminate intra-segment label jitter and propagate contextual cues across adjacent reading lines.
 
     \item \textbf{Intra-Line Boundary Loss ($\mathcal{L}_{\text{bound}}$):}
     I formulate an auxiliary pairwise binary classification objective over consecutive tokens within the same reading line ($s_i = s_{i+1}$), sharpening entity transitions and cutting span boundary errors by $82.6\%$ on FUNSD and over $61\%$ on CORD.
@@ -94,8 +96,8 @@ The main contributions of my graduation thesis are summarized as follows:
     \item \textbf{Cross-Modal Contrastive Loss ($\mathcal{L}_{\text{cont}}$):}
     I resolve gradient interference between visual-text alignment and token boundary classification by aligning pre-SCM token states against detached visual patch anchors via 2-layer MLP projectors, continuous 2D Intersection-over-Area (IoA) soft-target InfoNCE ($\tau = 0.10$), linear warmup scheduling, and entity-type Supervised Contrastive (SupCon) regularization.
 
-    \item \textbf{Multi-Seed Evaluation and Diagnostic Analysis:}
-    Evaluated across three random seeds ($\{42, 123, 1993\}$) on 2x NVIDIA A100 GPUs (80 GB VRAM each) on FUNSD and CORD, my full 4-module architecture achieves $91.72 \pm 0.22\%$ F1 on FUNSD \texttt{base} ($+1.50\%$ over $90.22 \pm 0.57\%$), $93.05 \pm 0.19\%$ F1 on FUNSD \texttt{large} ($+1.49\%$ over $91.56 \pm 0.41\%$), $97.01 \pm 0.22\%$ F1 on CORD \texttt{base} ($+0.74\%$ over $96.27 \pm 0.20\%$, cutting \texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN} confusion by $32\%$ and lifting $7+$ token entities from $69.05\%$ to $100.0\%$), and $97.29 \pm 0.07\%$ F1 on CORD \texttt{large} ($+0.35\%$ over $96.94 \pm 0.45\%$ with $6.4\times$ lower variance; $97.49 \pm 0.25\%$ w/o $\mathcal{L}_{\text{cont}}$).
+    \item \textbf{Multi-Seed Evaluation, Comparison, and Diagnostic Analysis:}
+    Evaluated across three random seeds ($\{42, 123, 1993\}$) on 2x NVIDIA A100 GPUs (80 GB VRAM each) on FUNSD and CORD, my full 4-module architecture achieves $91.72 \pm 0.22\%$ F1 on FUNSD \texttt{base} ($+1.50\%$ over $90.22 \pm 0.57\%$), $93.05 \pm 0.19\%$ F1 on FUNSD \texttt{large} ($+1.49\%$ over $91.56 \pm 0.41\%$), $97.01 \pm 0.22\%$ F1 on CORD \texttt{base} ($+0.74\%$ over $96.27 \pm 0.20\%$, cutting \texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN} confusion by $32\%$ and reducing boundary split/merge errors by $61.0\%$), and $97.29 \pm 0.07\%$ F1 on CORD \texttt{large} ($+0.35\%$ over $96.94 \pm 0.45\%$ with $6.4\times$ lower variance; $97.49 \pm 0.25\%$ w/o $\mathcal{L}_{\text{cont}}$). Ablation studies identify SCM as the primary driver of aggregate F1 gains, while HPE, $\mathcal{L}_{\text{bound}}$, and $\mathcal{L}_{\text{cont}}$ act as targeted, layout-dependent complements with only $+2.21$ to $+2.59\text{ ms/doc}$ FP16 inference latency overhead.
 \end{enumerate}
 
 \section{Thesis Structure}

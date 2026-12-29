@@ -32,6 +32,8 @@ CORD \cite{park2019cord} & Retail Receipts & 800 & 100 & 100 & 61 & 30 fine-grai
 
 Table~\ref{tab:hyperparameters} summarizes the fine-tuning hyperparameters across both \texttt{base} (12 layers, $d=768$, $\sim$125M parameters) and \texttt{large} (24 layers, $d=1024$, $\sim$356M parameters) backbones of LayoutLMv3.
 
+\noindent\textbf{Hyperparameter and Checkpoint Selection Protocol.} On \textbf{CORD}, the official 100-document \texttt{dev} split is available separately from the 100-document \texttt{test} split, and the contrastive formulation ablation (Table~\ref{tab:contrastive_screening}) as well as primary receipt hyperparameter calibration ($\lambda_{\text{cont}} = 0.015$, $\tau = 0.10$, $\gamma_{\text{sup}} = 1.0$) were performed using this split. By contrast, the official \textbf{FUNSD} release provides only 149 training and 50 test documents with \emph{no official validation split}. Following the standard evaluation convention adopted in LayoutLMv3 and subsequent FUNSD literature \cite{huang2022layoutlmv3,wang2023aetnet}, my primary tables report best evaluation-curve checkpoints logged at 100-step intervals on the official 50-document split using fixed cross-benchmark loss defaults ($\lambda_{\text{bound}} = 0.10$, $\tau = 0.10$, $\gamma_{\text{sup}} = 1.0$). Because best-step evaluation on a benchmark without a separate validation split can introduce modest optimistic bias, Section~\ref{sec:exp_results} also reports a \textbf{checkpoint-selection-free final-step ($T_{\max}$) verification} across all three seeds, and Section~\ref{sec:ablation_studies} provides an explicit caution regarding FUNSD model-selection objectivity. A future held-out validation split protocol (e.g., 85/15 train/val split on FUNSD) is recommended to isolate model selection completely from the test set.
+
 \begin{table}[htbp]
 \centering
 \scriptsize
@@ -137,6 +139,57 @@ Three primary findings emerge from Table~\ref{tab:main_results} and Figure~\ref{
     On CORD \texttt{large}, the 3-module structural backbone already reaches a near-ceiling $\mathbf{97.49 \pm 0.25\%}$ F1 (averaging only $\sim$31 errors across 1,309 test spans). Adding $\mathcal{L}_{\text{cont}}$ at $\lambda_{\text{cont}} = 0.015$ yields $97.29 \pm 0.07\%$ F1 ($+0.35\%$ over baseline and cutting cross-seed standard deviation by $\mathbf{6.4\times}$ from $0.45\%$ to $\mathbf{0.07\%}$). Evaluating gentler weights ($\lambda_{\text{cont}} = 0.005 \to 97.16 \pm 0.10\%$; $\lambda_{\text{cont}} = 0.002 \to 97.21 \pm 0.25\%$) confirms that $\lambda_{\text{cont}} = 0.015$ is the optimal contrastive operating point on CORD \texttt{large}, where contrastive regularization acts primarily as a variance stabilizer on a saturated 24-layer receipt model while driving mean F1 gains on 12-layer backbones and complex forms.
 \end{enumerate}
 
+\noindent\textbf{Fixed Final-Step ($T_{\max}$) Verification (Zero Checkpoint Selection).} To verify that my reported gains do not depend on peaking at favorable evaluation checkpoints - especially on FUNSD, which lacks an official validation split - I re-computed 3-seed Entity F1 strictly at the final training step ($T_{\max} = 1{,}000$ on FUNSD; $T_{\max} = 600$ on CORD) from saved training logs, performing zero checkpoint selection. At $T_{\max}$: on \textbf{FUNSD \texttt{base}}, Baseline attains $89.80 \pm 0.96\%$, 3-Module reaches $91.39 \pm 0.20\%$, and Full 4-Module achieves $\mathbf{91.64 \pm 0.31\%}$ ($+1.84\%$ over baseline, $+0.25\%$ over 3-Module); on \textbf{FUNSD \texttt{large}}, Baseline attains $91.30 \pm 0.48\%$, 3-Module reaches $92.19 \pm 0.29\%$, and Full 4-Module achieves $\mathbf{92.87 \pm 0.24\%}$ ($+1.57\%$ over baseline, $+0.68\%$ over 3-Module); on \textbf{CORD \texttt{base}}, Baseline attains $96.18 \pm 0.22\%$, 3-Module reaches $96.99 \pm 0.00\%$, and Full 4-Module achieves $96.92 \pm 0.32\%$ ($+0.74\%$ over baseline); and on \textbf{CORD \texttt{large}}, Baseline attains $96.93 \pm 0.47\%$, 3-Module reaches $97.29 \pm 0.36\%$, and Full 4-Module achieves $97.26 \pm 0.02\%$ ($+0.33\%$ over baseline, $23.5\times$ lower cross-seed std). Because the full margin over baseline actually \emph{widens} on FUNSD at $T_{\max}$ ($+1.50\% \to +1.84\%$ on \texttt{base}; $+1.49\% \to +1.57\%$ on \texttt{large}), the observed improvements reflect genuine representation gains rather than checkpoint selection noise.
+
+\subsection{Comparison with Prior Document KIE Methods}
+\label{sec:sota_comparison}
+
+Table~\ref{tab:sota_comparison} situates my framework against published peer-reviewed document KIE architectures at both \texttt{base} and \texttt{large} backbone scales on FUNSD and CORD. Published numbers are sourced directly from each original paper; dashes (-) indicate unreported benchmarks.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Comparison of Entity F1 (\%) against published document KIE methods on FUNSD and CORD. All rows from this thesis report 3-seed $\text{Mean} \pm \text{Std}$.}
+\label{tab:sota_comparison}
+\renewcommand{\arraystretch}{1.14}
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{4.35cm}|>{\RaggedRight\arraybackslash}X|>{\Centering\arraybackslash}p{2.35cm}|>{\Centering\arraybackslash}p{2.35cm}|}
+\hline
+\textbf{Method} & \textbf{Core Mechanism} & \textbf{FUNSD F1 (\%)} & \textbf{CORD F1 (\%)} \\ \hline
+\multicolumn{4}{|l|}{\cellcolor{gray!15}\textbf{\texttt{base} Scale Backbones}} \\ \hline
+LayoutLM \cite{xu2020layoutlm} & Text + 2D pos.\ pre-training & $79.27$ & - \\ \hline
+LayoutLMv2 \cite{xu2021layoutlmv2} & CNN vision + 2D rel.\ attn. & $82.76$ & $94.95$ \\ \hline
+BROS \cite{hong2022bros} & Relative vertex spatial bias & $83.05$ & $95.73$ \\ \hline
+DocFormer \cite{appalaraju2021docformer} & Multimodal self-attn.\ fusion & $83.34$ & $96.33$ \\ \hline
+FormNet \cite{lee2022formnet} & Rich-attention + graph conv. & $84.69$ & - \\ \hline
+LiLT \cite{wang2022lilt} & Language-independent layout & $88.41$ & $96.07$ \\ \hline
+LayoutLMv3 (published) \cite{huang2022layoutlmv3} & Unified ViT patch + MLM/MIM & $90.29$ & $96.56$ \\ \hline
+LayoutLMv3 (reproduced, 3 seeds) & Fine-tuned baseline & $90.22 \pm 0.57$ & $96.27 \pm 0.20$ \\ \hline
+ROAP (LayoutLMv3) \cite{xie2026roap} & Adaptive-XY reading-order prior & $91.50$ & $\mathbf{97.99}$ \\ \hline
+AETNet \cite{wang2023aetnet} & Patch-token contrastive tuning & $91.55$ & $97.04$ \\ \hline
+DocExtractNet \cite{yan2025docextractnet} & Cross-modal side-tuning & - & $96.93$ \\ \hline
+3-Module Model (This thesis) & HPE + SCM + $\mathcal{L}_{\text{bound}}$ & $91.65 \pm 0.24$ & $96.99 \pm 0.00$ \\ \hline
+\rowcolor{gray!10}
+\textbf{Full 4-Module Model (This thesis)} & HPE + SCM + $\mathcal{L}_{\text{bound}}$ + $\mathcal{L}_{\text{cont}}$ & $\mathbf{91.72 \pm 0.22}$ & $97.01 \pm 0.22$ \\ \hline\hline
+\multicolumn{4}{|l|}{\cellcolor{gray!15}\textbf{\texttt{large} Scale Backbones}} \\ \hline
+LayoutLM \cite{xu2020layoutlm} & Text + 2D pos.\ pre-training & $77.89$ & - \\ \hline
+LayoutLMv2 \cite{xu2021layoutlmv2} & CNN vision + 2D rel.\ attn. & $84.20$ & $96.01$ \\ \hline
+BROS \cite{hong2022bros} & Relative vertex spatial bias & $84.52$ & $97.40$ \\ \hline
+DocFormer \cite{appalaraju2021docformer} & Multimodal self-attn.\ fusion & $84.55$ & $96.99$ \\ \hline
+StructuralLM \cite{li2021structurallm} & Cell-level 2D embeddings & $85.14$ & - \\ \hline
+FormNet \cite{lee2022formnet} & Rich-attention + graph conv. & - & $97.28$ \\ \hline
+LayoutLMv3 (published) \cite{huang2022layoutlmv3} & Unified ViT patch + MLM/MIM & $92.08$ & $97.46$ \\ \hline
+LayoutLMv3 (reproduced, 3 seeds) & Fine-tuned baseline & $91.56 \pm 0.41$ & $96.94 \pm 0.45$ \\ \hline
+AETNet \cite{wang2023aetnet} & Patch-token contrastive tuning & $92.33$ & $\mathbf{97.52}$ \\ \hline
+GraphLayoutLM \cite{li2023graphlayoutlm} & Explicit layout graph + pre-train & $\mathbf{94.39}$ & - \\ \hline
+3-Module Model (This thesis) & HPE + SCM + $\mathcal{L}_{\text{bound}}$ & $92.60 \pm 0.23$ & $97.49 \pm 0.25$ \\ \hline
+\rowcolor{gray!10}
+\textbf{Full 4-Module Model (This thesis)} & HPE + SCM + $\mathcal{L}_{\text{bound}}$ + $\mathcal{L}_{\text{cont}}$ & $93.05 \pm 0.19$ & $97.29 \pm 0.07$ \\ \hline
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:sota_comparison} shows a competitive, objective trade-off relative to prior methods. At the \texttt{base} scale, my Full 4-Module Model surpasses LayoutLMv3 ($+1.43\%$ over published, $+1.50\%$ over reproduced), ROAP ($+0.22\%$), and AETNet ($+0.17\%$) on FUNSD while matching AETNet on CORD ($97.01\%$ vs.\ $97.04\%$) and trailing ROAP ($97.99\%$), which modifies internal Transformer self-attention biases with a specialized reading-order tree. At the \texttt{large} scale, my Full 4-Module Model outperforms published LayoutLMv3 ($+0.97\%$) and AETNet ($+0.72\%$) on FUNSD, while trailing GraphLayoutLM ($94.39\%$), which introduces explicit document graph pre-training and specialized graph attention layers. On CORD \texttt{large}, my 3-module structural backbone ($97.49\%$) matches LayoutLMv3 ($97.46\%$) and AETNet ($97.52\%$). Overall, my framework achieves competitive results purely through lightweight fine-tuning modules on an unmodified LayoutLMv3 checkpoint, without corpus re-pretraining or custom graph kernels.
+
 \section{Ablation Studies}
 \label{sec:ablation_studies}
 
@@ -213,6 +266,8 @@ Tables~\ref{tab:ablation_base},~\ref{tab:ablation_large}, and Figure~\ref{fig:mo
     Omitting $\mathcal{L}_{\text{cont}}$ reduces F1 by $\mathbf{-0.45\%}$ on FUNSD \texttt{large} ($93.05\% \to 92.60\%$), $-0.07\%$ on FUNSD \texttt{base}, and $-0.02\%$ on CORD \texttt{base}, while on CORD \texttt{large} $\mathcal{L}_{\text{cont}}$ compresses seed standard deviation from $0.25\%$ to $0.07\%$.
 \end{enumerate}
 
+\noindent\textbf{Why Retain All Four Modules When Some Leave-One-Out Runs Slightly Exceed Full F1?} Examining Tables~\ref{tab:ablation_base} and~\ref{tab:ablation_large} candidly reveals three cases where removing a module slightly increases mean F1: on CORD \texttt{base}, w/o $\mathcal{L}_{\text{bound}}$ ($97.06 \pm 0.18\%$, $+0.05\%$) and w/o HPE ($97.10 \pm 0.15\%$, $+0.09\%$); and on CORD \texttt{large}, w/o $\mathcal{L}_{\text{cont}}$ ($97.49 \pm 0.25\%$, $+0.20\%$). First, on the 1,309-span CORD test split, a $+0.05\%$ to $+0.09\%$ difference corresponds to roughly \emph{one single entity span} and lies entirely within one cross-seed standard deviation, reflecting statistical noise rather than structural degradation. Second, CORD receipts are predominantly single-column layouts with short numeric lines, where explicit column/block clustering (HPE) offers less incremental value than on multi-column FUNSD forms. Third, retaining all four modules in a unified configuration yields clear non-aggregate benefits: (i) on \textbf{FUNSD \texttt{large}}, removing \emph{any} single module strictly lowers F1 ($-0.36\%$ to $-2.04\%$); (ii) $\mathcal{L}_{\text{bound}}$ cuts boundary split/merge errors by $61.0\%$-$82.6\%$ across both datasets; and (iii) $\mathcal{L}_{\text{cont}}$ reduces \texttt{MENU\_SUB} $\to$ \texttt{MENU\_MAIN} confusion by $32\%$ on CORD \texttt{base}, lifts Document Exact Match from $79.67\%$ to $82.00\%$, and cuts CORD \texttt{large} standard deviation by $3.6\times$ relative to w/o $\mathcal{L}_{\text{cont}}$ ($0.25\% \to 0.07\%$). Nevertheless, these ablations confirm an honest architectural takeaway: \textbf{SCM is the dominant driver of aggregate F1}, and a progressive additive ablation (\texttt{Baseline} $\to$ \texttt{SCM-only} $\to$ \texttt{SCM+HPE} $\to$ \texttt{3-Module} $\to$ \texttt{Full 4-Module}) is planned to quantify whether \texttt{SCM-only} can capture most of the gain for latency-sensitive single-column receipt deployments.
+
 \section{Confusion Matrix and Sequence Accuracy}
 \label{sec:confusion_sequence_diagnostics}
 
@@ -248,6 +303,13 @@ While aggregate entity-level F1 summarizes overall span extraction quality, it o
 \texttt{large} Full ($\lambda_{\text{cont}}=0.005$) & $97.62 \pm 0.24$ & $97.62 \pm 0.24$ & $81.33 \pm 2.52$ & $97.25 \pm 0.08$ & 98.50 & 96.60 & 99.00 & 96.20 \\ \hline
 \end{tabularx}
 \end{table}
+
+\noindent\textbf{Why Entity Exact Match Increases While FUNSD Document Exact Match Decreases.} A counter-intuitive pattern appears in Table~\ref{tab:sequence_task_accuracy} on FUNSD: moving from Baseline to the Full 4-Module Model increases \emph{Entity F1} ($90.22\% \to 91.72\%$ on \texttt{base}; $91.56\% \to 93.05\%$ on \texttt{large}), \emph{Entity-Only Token Accuracy} ($85.99\% \to 86.87\%$ on \texttt{base}; $86.94\% \to 87.04\%$ on \texttt{large}), and \emph{Entity Exact Match} ($91.38\% \to 91.68\%$ on \texttt{base}; $92.28\% \to 93.67\%$ on \texttt{large}, i.e., $1{,}846 \to 1{,}873$ out of $2{,}000$ gold entities), yet \emph{Document Exact Match} declines on \texttt{base} from $14.20\%$ ($7, 9, 7$ out of $54$ tokenized windows) to $9.26\%$ ($6, 4, 5$ out of $54$) and dips slightly on \texttt{large} from $12.96\%$ ($7, 6, 8 / 54$) to $12.35\%$ ($8, 6, 6 / 54$). Note that the tokenized FUNSD test split yields $54$ sliding windows across the 50 forms because long documents overflow the 512-token limit. Three mechanisms explain this divergence:
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{All-or-Nothing Sensitivity on Small Denominators:} Document Exact Match assigns a score of $0$ to an entire 100-to-512-token window if \emph{even one} token label differs from ground truth. Across only $54$ evaluation windows, a single flipped token swings the metric by $\pm 1.85$ percentage points; thus the entire $14.20\% \to 9.26\%$ gap on \texttt{base} reflects only $2.7$ additional imperfect windows per seed.
+    \item \textbf{Background \texttt{OTHER} (\texttt{O}) Token Trade-Off:} Entity F1 and Entity Exact Match reward recovering true semantic spans, whereas overall Token Accuracy ($83.88\% \to 83.77\%$ on \texttt{base}) and Document Exact Match penalize ambiguous background \texttt{OTHER} tokens equally. By propagating line-level context and sharpening entity boundaries, the Full Model improves recall on dense multi-token entities while occasionally assigning a boundary or role label to a decorative/header \texttt{O} token on an otherwise error-free page.
+    \item \textbf{Uniform Contrastive Regularization vs.\ Per-Page Perfection:} On short, low-ambiguity CORD receipts ($13$ entities/page on average), reducing \texttt{MENU\_SUB} confusion lifts both Entity F1 and Document Exact Match ($79.33\% \to \mathbf{82.00\%}$). On cluttered FUNSD forms ($40$ entities/page), global optimization reduces total span errors per page even when a single noisy annotation keeps the whole-window exact match at $0$.
+\end{enumerate}
 
 \subsection{Confusion Matrix Analysis}
 Figures~\ref{fig:confusion_funsd} and~\ref{fig:confusion_cord} display row-normalized 3-seed confusion matrices comparing Baseline LayoutLMv3 and the Full Model on FUNSD and CORD.
@@ -452,4 +514,41 @@ Table~\ref{tab:span_length_cord} and Figure~\ref{fig:fewshot_and_span_length}(b)
 \label{fig:fewshot_and_span_length}
 \end{figure}
 
-On CORD \texttt{base}, the Full Model lifts single-token F1 by $+1.31\%$ ($95.17\% \to 96.48\%$) and achieves a decisive improvement on long multi-word spans ($7+$ tokens), jumping from $69.05 \pm 27.04\%$ (baseline) and $75.00 \pm 25.00\%$ (w/o $\mathcal{L}_{\text{cont}}$) to $\mathbf{100.00 \pm 0.00\%}$ across all three random seeds while cutting boundary split/merge errors by $61.0\%$. On CORD \texttt{large}, both the 3-module and Full 4-Module models boost $4$-$6$ token F1 from $97.41\%$ to $\mathbf{98.12\%}$ while cutting boundary errors by $61.7\%$ ($6.0 \to 2.3$).
+On CORD \texttt{base}, the Full Model lifts single-token F1 by $+1.31\%$ ($95.17\% \to 96.48\%$) and raises F1 on long multi-word spans ($7+$ tokens) from $69.05 \pm 27.04\%$ (baseline) and $75.00 \pm 25.00\%$ (w/o $\mathcal{L}_{\text{cont}}$) to $\mathbf{100.00 \pm 0.00\%}$ across all three random seeds while cutting boundary split/merge errors by $61.0\%$. On CORD \texttt{large}, both the 3-module and Full 4-Module models boost $4$-$6$ token F1 from $97.41\%$ to $\mathbf{98.12\%}$ while cutting boundary errors by $61.7\%$ ($6.0 \to 2.3$).
+
+\noindent\textit{Small-Sample Caveat:} The CORD $7+$ token bucket contains only $\mathbf{n = 4}$ ground-truth spans across the entire 100-receipt test set, as reflected by the wide baseline standard deviation ($\pm 27.04\%$, where a single span represents $25\%$ of the bucket). Consequently, the $69.05\% \to 100.00\%$ jump should be interpreted as an illustrative qualitative indicator of multi-word consistency rather than a statistically conclusive headline result. By contrast, the single-token ($n = 631$), $2$-$3$ token ($n = 603$), and boundary split/merge reductions ($-61.0\%$ to $-82.6\%$) are well-powered findings.
+
+\section{Computational Cost and Runtime Overhead}
+\label{sec:computational_overhead}
+
+To quantify deployment efficiency beyond extraction accuracy, I profile parameter counts, FP16 inference latency (batch size $1$, sequence length $256$, $10$ warmup and $50$ timed iterations), throughput, peak VRAM, and FP16 training step time (batch size $8$, $20$ timed iterations) for both Baseline LayoutLMv3 and the Full 4-Module Model. Crucially, the two auxiliary training losses ($\mathcal{L}_{\text{bound}}$ and $\mathcal{L}_{\text{cont}}$) are discarded entirely at evaluation time. Table~\ref{tab:computational_cost} separates \emph{inference-active} parameters from \emph{training-only} auxiliary parameters alongside measured runtime metrics.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Parameter breakdown and measured FP16 runtime/VRAM overhead comparing Baseline LayoutLMv3 against the Full 4-Module Model (inference: BS=1, $L=256$; training: BS=8, $L=256$).}
+\label{tab:computational_cost}
+\renewcommand{\arraystretch}{1.16}
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabularx}{\textwidth}{|>{\RaggedRight\arraybackslash}p{3.05cm}|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|>{\Centering\arraybackslash}X|}
+\hline
+\textbf{Model Variant} & \textbf{Total / Active Params (M)} & \textbf{Infer Lat.\ (ms/doc)} & \textbf{Throughput (doc/s)} & \textbf{Infer VRAM (GB)} & \textbf{Train Step (ms, BS=8)} & \textbf{Train VRAM (GB)} \\ \hline
+\multicolumn{7}{|l|}{\cellcolor{gray!15}\textbf{LayoutLMv3 \texttt{base} Scale ($d=768$, 12 layers)}} \\ \hline
+Baseline LayoutLMv3 & $125.33 / 125.33$ & $17.63$ & $56.71$ & $0.696$ & $89.27$ & $4.708$ \\ \hline
+\rowcolor{gray!10}
+\textbf{Full 4-Module Model} & $132.25 / 130.37$ & $20.22$ & $49.45$ & $0.739$ & $103.63$ & $4.736$ \\ \hline
+\textit{Overhead ($\Delta$)} & $+5.52\% / +4.02\%$ & $+2.59$ ($+14.7\%$) & $-7.26$ & $+0.043$ & $+14.36$ ($+16.1\%$) & $+0.028$ ($+0.6\%$) \\ \hline\hline
+\multicolumn{7}{|l|}{\cellcolor{gray!15}\textbf{LayoutLMv3 \texttt{large} Scale ($d=1024$, 24 layers)}} \\ \hline
+Baseline LayoutLMv3 & $356.01 / 356.01$ & $31.24$ & $32.01$ & $1.988$ & $230.66$ & $12.282$ \\ \hline
+\rowcolor{gray!10}
+\textbf{Full 4-Module Model} & $368.25 / 364.96$ & $33.45$ & $29.89$ & $2.051$ & $246.78$ & $12.330$ \\ \hline
+\textit{Overhead ($\Delta$)} & $+3.44\% / +2.51\%$ & $+2.21$ ($+7.1\%$) & $-2.12$ & $+0.063$ & $+16.12$ ($+7.0\%$) & $+0.048$ ($+0.4\%$) \\ \hline
+\end{tabularx}
+\end{table}
+
+Breaking down the added parameters (matching the measured totals in Table~\ref{tab:computational_cost} exactly) highlights why deployment cost remains minimal:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Inference-Active Modules:} HPE adds $+0.31\text{M}$ parameters on \texttt{base} ($+0.55\text{M}$ on \texttt{large}), and SCM (1-layer segment Transformer with $2d$ FFN, 4 heads, ReZero gate $g$, and onset embedding) adds $+4.73\text{M}$ on \texttt{base} ($+8.40\text{M}$ on \texttt{large}), yielding only $+4.02\%$ / $+2.51\%$ active parameter overhead ($130.37\text{M}$ / $364.96\text{M}$).
+    \item \textbf{Training-Only Auxiliary Heads (Discarded at Eval):} $\mathcal{L}_{\text{bound}}$ (\texttt{boundary\_classifier}: $2d \to d \to 1$) accounts for $+1.18\text{M}$ (\texttt{base}) / $+2.10\text{M}$ (\texttt{large}), and $\mathcal{L}_{\text{cont}}$ (two 2-layer MLP projectors: $d \to d/2 \to 128$) accounts for $+0.69\text{M}$ (\texttt{base}) / $+1.18\text{M}$ (\texttt{large}). These $+1.87\text{M}$ / $+3.28\text{M}$ parameters incur zero inference latency.
+\end{itemize}
+Overall, the Full 4-Module architecture adds only $\mathbf{+2.59\text{ ms/doc}}$ ($+14.7\%$, sustaining $49.45\text{ doc/s}$ within $0.74\text{ GB}$ VRAM) on \texttt{base} and $\mathbf{+2.21\text{ ms/doc}}$ ($+7.1\%$, sustaining $29.89\text{ doc/s}$ within $2.05\text{ GB}$ VRAM) on \texttt{large}. Training peak VRAM rises by less than $0.6\%$ ($+28\text{ MB}$ on \texttt{base}; $+48\text{ MB}$ on \texttt{large}), making the framework directly deployable on standard single-GPU enterprise servers.

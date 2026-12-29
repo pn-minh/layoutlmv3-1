@@ -65,8 +65,19 @@ elif [ "$DATASET" = "cord" ]; then
     MAX_COL=8
     # 600 steps at effective batch size 32 = 24 full epochs (19,200 receipt passes) for full convergence
     MAX_STEPS=600
+elif [ "$DATASET" = "sroie" ]; then
+    LR="3e-5"
+    PER_DEV_BS="${PER_DEV_BS_OVERRIDE:-32}"
+    GRAD_ACC="${GRAD_ACC_OVERRIDE:-1}"
+    EVAL_BS="${EVAL_BS_OVERRIDE:-64}"
+    EVAL_STEPS="${EVAL_STEPS_OVERRIDE:-100}"
+    MAX_LINE=100
+    MAX_BLOCK=20
+    MAX_COL=8
+    # ~600 steps at effective batch size 32 on 563 train docs (~34 epochs)
+    MAX_STEPS=600
 else
-    echo "ERROR: Invalid dataset '$DATASET'. Choose 'funsd' or 'cord'."
+    echo "ERROR: Invalid dataset '$DATASET'. Choose 'funsd', 'cord', or 'sroie'."
     exit 1
 fi
 
@@ -118,6 +129,29 @@ case "$MODE" in
     baseline)
         # Vanilla LayoutLMv3: all added feature flags remain at their default False
         EXTRA_ARGS=()
+        ;;
+    scm_only)
+        # Progressive step 1: LayoutLMv3 + SCM only (no HPE, no Boundary, no Contrastive)
+        EXTRA_ARGS=(
+            --use_segment_head
+            --use_token_segment True
+            --use_hierarchical_position_encoding False
+            --use_column_encoding False
+            --use_intra_line_boundary False
+        )
+        ;;
+    scm_hpe)
+        # Progressive step 2: LayoutLMv3 + SCM + HPE (no Boundary, no Contrastive)
+        EXTRA_ARGS=(
+            --use_segment_head
+            --use_token_segment True
+            --use_hierarchical_position_encoding
+            --max_line_position "$MAX_LINE"
+            --max_block_position "$MAX_BLOCK"
+            --use_column_encoding True
+            --max_column_position "$MAX_COL"
+            --use_intra_line_boundary False
+        )
         ;;
     full)
         # 3-module model: Token-Segment + HPE (Line/Block/Column) + Intra-Line Boundary Loss
@@ -381,8 +415,24 @@ else
     SEEDS=(42 123 1993)
 fi
 
-BASE_OUT_DIR="./logs/${DATASET}-${VARIANT}-${MODE}"
-mkdir -p "./logs"
+LOG_ROOT="./logs"
+if [ "${CLEANVAL_LOG_SUBDIR:-0}" = "1" ]; then
+    LOG_ROOT="./logs/cleanval"
+fi
+BASE_OUT_DIR="${LOG_ROOT}/${DATASET}-${VARIANT}-${MODE}"
+mkdir -p "$LOG_ROOT"
+
+VAL_ARGS=()
+if [ "${USE_HELDOUT_VAL:-0}" = "1" ]; then
+    VAL_SPLIT_RATIO="0.15"
+    if [ "$DATASET" = "sroie" ]; then
+        VAL_SPLIT_RATIO="0.10"
+    fi
+    VAL_ARGS+=(--use_heldout_val True --val_split_ratio "$VAL_SPLIT_RATIO" --val_split_seed "${VAL_SPLIT_SEED:-42}")
+fi
+if [ "${SAVE_BEST_CHECKPOINT:-0}" = "1" ]; then
+    VAL_ARGS+=(--save_best_checkpoint True)
+fi
 
 SUITE_START=$(date +%s)
 TOTAL_SEEDS=${#SEEDS[@]}
@@ -399,11 +449,13 @@ do
     echo "============================================================"
 
     # Skip seed if evaluation results AND trainer_state.json already exist
-    # (and confusion_and_sequence_metrics.json when REQUIRE_CONFUSION_JSON=1)
+    # (and test_results.json when USE_HELDOUT_VAL=1)
     if [ -f "$OUT_DIR/eval_results.json" ] && [ -f "$OUT_DIR/trainer_state.json" ]; then
-        if [ "${REQUIRE_CONFUSION_JSON:-0}" != "1" ] || [ -f "$OUT_DIR/confusion_and_sequence_metrics.json" ]; then
-            echo "[SKIP] Seed ${SEED} already completed at $OUT_DIR/eval_results.json"
-            continue
+        if [ "${USE_HELDOUT_VAL:-0}" != "1" ] || [ -f "$OUT_DIR/test_results.json" ]; then
+            if [ "${REQUIRE_CONFUSION_JSON:-0}" != "1" ] || [ -f "$OUT_DIR/confusion_and_sequence_metrics.json" ]; then
+                echo "[SKIP] Seed ${SEED} already completed at $OUT_DIR/eval_results.json"
+                continue
+            fi
         fi
     fi
 
@@ -452,6 +504,7 @@ do
         --seed "$SEED" \
         --overwrite_output_dir \
         "${CACHE_ARGS[@]}" \
+        "${VAL_ARGS[@]}" \
         "${EXTRA_ARGS[@]}"
 
     SEED_END=$(date +%s)
@@ -620,6 +673,29 @@ for step_str in sorted(step_curves_raw.keys(), key=lambda x: int(x)):
                 "mean_pct": round(mean * 100, 2),
                 "std_pct": round(std * 100, 2),
             }
+
+# When USE_HELDOUT_VAL=1, aggregate untouched test_results.json and test_final_step_results.json as well
+for seed in seeds:
+    for fname, tag in [("test_results.json", "test_best_val"), ("test_final_step_results.json", "test_final_step")]:
+        p = f"{base_dir}-seed{seed}/{fname}"
+        if os.path.exists(p):
+            try:
+                td = json.load(open(p))
+                summary.setdefault(tag, {})[str(seed)] = {k: float(v) for k, v in td.items() if isinstance(v, (int, float))}
+            except Exception:
+                pass
+
+for tag in ["test_best_val", "test_final_step"]:
+    if tag in summary and summary[tag]:
+        keys = set().union(*[d.keys() for d in summary[tag].values()])
+        agg = {}
+        for k in sorted(keys):
+            vals = [summary[tag][s][k] for s in summary[tag] if k in summary[tag][s]]
+            if vals:
+                m = float(np.mean(vals))
+                sd = float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0
+                agg[k] = {"values": vals, "mean": m, "std": sd, "mean_pct": round(m*100, 2), "std_pct": round(sd*100, 2)}
+        summary[f"{tag}_summary"] = agg
 
 output_summary_file = f"{base_dir}_3seed_summary.json"
 with open(output_summary_file, "w") as f:

@@ -17,6 +17,7 @@ sys.path.insert(0, PROJECT_DIR)
 from datasets import load_dataset, ClassLabel
 import layoutlmft.data.funsd
 import layoutlmft.data.cord
+import layoutlmft.data.sroie
 
 
 def extract_spans(bio_tags):
@@ -66,7 +67,7 @@ def bucket_name(length: int) -> str:
 
 
 def evaluate_predictions(gold_docs, pred_docs):
-    buckets = ["1_token", "2_3_tokens", "4_6_tokens", "7plus_tokens"]
+    buckets = ["1_token", "2_3_tokens", "4_6_tokens", "7plus_tokens", "4plus_tokens"]
     stats = {b: {"tp": 0, "fp": 0, "fn": 0} for b in buckets}
     error_counts = {
         "boundary_split_merge_errors": 0,
@@ -86,16 +87,24 @@ def evaluate_predictions(gold_docs, pred_docs):
         pred_set = set(pred_spans)
 
         for sp in gold_spans:
-            b = bucket_name(sp[2] - sp[1] + 1)
+            sp_len = sp[2] - sp[1] + 1
+            b = bucket_name(sp_len)
             if sp in pred_set:
                 stats[b]["tp"] += 1
+                if sp_len >= 4:
+                    stats["4plus_tokens"]["tp"] += 1
             else:
                 stats[b]["fn"] += 1
+                if sp_len >= 4:
+                    stats["4plus_tokens"]["fn"] += 1
 
         for sp in pred_spans:
-            b = bucket_name(sp[2] - sp[1] + 1)
+            sp_len = sp[2] - sp[1] + 1
+            b = bucket_name(sp_len)
             if sp not in gold_set:
                 stats[b]["fp"] += 1
+                if sp_len >= 4:
+                    stats["4plus_tokens"]["fp"] += 1
 
         # Classify error types for unmatched gold spans
         pred_by_bounds = {(s, e): t for (t, s, e) in pred_spans}
@@ -146,7 +155,14 @@ def evaluate_predictions(gold_docs, pred_docs):
 
 
 def load_gold_sequences(dataset_name: str):
-    mod = layoutlmft.data.funsd if dataset_name == "funsd" else layoutlmft.data.cord
+    if dataset_name == "funsd":
+        mod = layoutlmft.data.funsd
+    elif dataset_name == "cord":
+        mod = layoutlmft.data.cord
+    elif dataset_name == "sroie":
+        mod = layoutlmft.data.sroie
+    else:
+        raise ValueError(f"Unsupported dataset: {dataset_name}")
     ds = load_dataset(os.path.abspath(mod.__file__))
     test_ds = ds["test"]
     col = "ner_tags"
@@ -157,11 +173,11 @@ def load_gold_sequences(dataset_name: str):
 
 
 def main():
-    logs_dir = os.path.join(PROJECT_DIR, "logs")
+    logs_dir = os.environ.get("SPAN_LOGS_DIR", os.path.join(PROJECT_DIR, "logs"))
     os.makedirs(logs_dir, exist_ok=True)
     output = {}
 
-    for dataset_name in ["funsd", "cord"]:
+    for dataset_name in ["funsd", "cord", "sroie"]:
         try:
             gold_docs = load_gold_sequences(dataset_name)
         except Exception as e:
@@ -170,7 +186,7 @@ def main():
 
         output[dataset_name] = {}
         for variant in ["base", "large"]:
-            for mode in ["baseline", "full", "contrastive", "contrastive_v2_best"]:
+            for mode in ["baseline", "scm_only", "scm_hpe", "full", "contrastive", "contrastive_v2_best"]:
                 seed_analyses = []
                 for seed in [42, 123, 1993]:
                     pred_file = os.path.join(
@@ -190,7 +206,7 @@ def main():
 
                 key = f"{variant}_{mode}"
                 agg_buckets = {}
-                for b in ["1_token", "2_3_tokens", "4_6_tokens", "7plus_tokens"]:
+                for b in ["1_token", "2_3_tokens", "4_6_tokens", "7plus_tokens", "4plus_tokens"]:
                     f1s = [s["bucket_metrics"][b]["f1"] for s in seed_analyses]
                     agg_buckets[b] = {
                         "mean_f1": round(float(np.mean(f1s)), 2),

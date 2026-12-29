@@ -102,8 +102,41 @@ def prepare_cord(project_dir: Path):
     print(f"[CORD] Extracted successfully to {cord_dir} (train={n_train}, dev={n_dev}, test={n_test})", flush=True)
 
 
+def prepare_sroie(project_dir: Path):
+    """Ensure SROIE dataset is present at <project_dir>/datasets/sroie/sroie/{train,test}/{images,tagged}."""
+    if os.environ.get("SKIP_SROIE", "0") == "1":
+        print("[SROIE] Skipped (SKIP_SROIE=1)", flush=True)
+        return
+
+    sroie_base = Path(os.environ.get("SROIE_DATA_DIR", str(project_dir / "datasets" / "sroie")))
+    for cand in [sroie_base / "sroie", sroie_base]:
+        tr_tag = cand / "train" / "tagged"
+        te_tag = cand / "test" / "tagged"
+        if tr_tag.is_dir() and te_tag.is_dir():
+            n_tr = len(list(tr_tag.glob("*.json")))
+            n_te = len(list(te_tag.glob("*.json")))
+            if n_tr >= 600 and n_te >= 300:
+                print(f"[SROIE] Ready at {cand} (train={n_tr}, test={n_te})", flush=True)
+                return
+
+    print(f"[SROIE] Downloading SROIE archive (455 MB) to {sroie_base} ...", flush=True)
+    sroie_base.mkdir(parents=True, exist_ok=True)
+    zip_path = sroie_base / "sroie.zip"
+    sroie_url = "https://drive.usercontent.google.com/download?id=1ZyxAw1d-9UvhgNLGRvsJK4gBCMf0VpGD&export=download&confirm=t"
+    download_with_eta(sroie_url, zip_path, "SROIE (455MB)")
+    with zipfile.ZipFile(str(zip_path), "r") as zf:
+        zf.extractall(str(sroie_base))
+    zip_path.unlink()
+
+    root = (sroie_base / "sroie") if (sroie_base / "sroie" / "train").is_dir() else sroie_base
+    n_tr = len(list((root / "train" / "tagged").glob("*.json")))
+    n_te = len(list((root / "test" / "tagged").glob("*.json")))
+    print(f"[SROIE] Extracted successfully to {root} (train={n_tr}, test={n_te})", flush=True)
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parent.parent
     prepare_funsd(root)
     prepare_cord(root)
+    prepare_sroie(root)
 

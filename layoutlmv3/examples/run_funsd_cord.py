@@ -274,6 +274,25 @@ class DataTrainingArguments:
         default=False,
         metadata={"help": "Skip the initial 2-sample batch debug print during automated runs."},
     )
+    use_heldout_val: bool = field(
+        default=False,
+        metadata={
+            "help": "Use leakage-free held-out validation split for checkpoint selection "
+            "(CORD: official validation split; FUNSD/SROIE: train_test_split from train) and keep test untouched."
+        },
+    )
+    val_split_ratio: float = field(
+        default=0.15,
+        metadata={"help": "Fraction of training split reserved for validation when no official validation split exists."},
+    )
+    val_split_seed: int = field(
+        default=42,
+        metadata={"help": "Deterministic seed used for train/val splitting when use_heldout_val=True."},
+    )
+    save_best_checkpoint: bool = field(
+        default=False,
+        metadata={"help": "Persist the best-validation checkpoint under output_dir/best_model for stress testing."},
+    )
 
 
 def main():
@@ -343,8 +362,36 @@ def main():
     elif data_args.dataset_name == 'cord':
         import layoutlmft.data.cord
         datasets = load_dataset(os.path.abspath(layoutlmft.data.cord.__file__), **_ld_kwargs)
+    elif data_args.dataset_name == 'sroie':
+        import layoutlmft.data.sroie
+        datasets = load_dataset(os.path.abspath(layoutlmft.data.sroie.__file__), **_ld_kwargs)
     else:
-        raise NotImplementedError()
+        raise NotImplementedError(f"Unsupported dataset_name: {data_args.dataset_name}")
+
+    # Leakage-free validation split creation (strictly BEFORE tokenization and model selection).
+    # - CORD keeps its official `validation` split (100 docs).
+    # - FUNSD (149 train) and SROIE (626 train) deterministically split train -> (train, validation).
+    # - The official `test` split is NEVER touched during checkpoint or hyperparameter selection.
+    if data_args.use_heldout_val:
+        if "validation" in datasets and len(datasets["validation"]) > 0:
+            logger.info(
+                f"[CLEAN-VAL] Using official validation split for {data_args.dataset_name}: "
+                f"train={len(datasets['train'])}, val={len(datasets['validation'])}, test={len(datasets['test'])}"
+            )
+        else:
+            split_ratio = float(data_args.val_split_ratio)
+            if not (0.0 < split_ratio < 0.5):
+                raise ValueError(f"Invalid val_split_ratio={split_ratio}; expected (0, 0.5)")
+            split_res = datasets["train"].train_test_split(
+                test_size=split_ratio, seed=int(data_args.val_split_seed), shuffle=True
+            )
+            datasets["train"] = split_res["train"]
+            datasets["validation"] = split_res["test"]
+            logger.info(
+                f"[CLEAN-VAL] Created held-out split for {data_args.dataset_name} "
+                f"(ratio={split_ratio}, seed={data_args.val_split_seed}): "
+                f"train={len(datasets['train'])}, val={len(datasets['validation'])}, test={len(datasets['test'])}"
+            )
 
     if training_args.do_train:
         column_names = datasets["train"].column_names
@@ -693,9 +740,14 @@ def main():
         
 
     if training_args.do_eval:
-        validation_name = "test"
+        if data_args.use_heldout_val and "validation" in datasets:
+            validation_name = "validation"
+        elif "validation" in datasets and data_args.use_heldout_val:
+            validation_name = "validation"
+        else:
+            validation_name = "test"
         if validation_name not in datasets:
-            raise ValueError("--do_eval requires a validation dataset")
+            raise ValueError(f"--do_eval requires a '{validation_name}' dataset")
         eval_dataset = datasets[validation_name]
         if data_args.max_val_samples is not None:
             eval_dataset = eval_dataset.select(range(data_args.max_val_samples))
@@ -712,9 +764,10 @@ def main():
             raise ValueError("--do_predict requires a test dataset")
         if (
             training_args.do_eval
+            and not data_args.use_heldout_val
             and data_args.max_val_samples == data_args.max_test_samples
         ):
-            # Eval already mapped datasets["test"] identically -> reuse to avoid duplicate preprocessing
+            # Legacy mode: eval already mapped datasets["test"] identically -> reuse
             test_dataset = eval_dataset
         else:
             test_dataset = datasets["test"]
@@ -1047,6 +1100,7 @@ def main():
             self.best_f1 = -1.0
             self.best_step = 0
             self.best_state_dict = None
+            self.last_state_dict = None
 
         def on_train_begin(self, args, state, control, model=None, **kwargs):
             self.start_time = time.time()
@@ -1101,6 +1155,16 @@ def main():
                     )
 
         def on_train_end(self, args, state, control, model=None, **kwargs):
+            # Preserve exact final-step (T_max) weights so we can also report zero-selection test metrics
+            if model is not None and data_args.use_heldout_val:
+                keep_on_gpu = (
+                    torch.cuda.is_available()
+                    and (torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)) >= 30.0
+                )
+                if keep_on_gpu:
+                    self.last_state_dict = {k: v.detach().clone() for k, v in model.state_dict().items()}
+                else:
+                    self.last_state_dict = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
             if self.best_state_dict is not None and model is not None:
                 model.load_state_dict(self.best_state_dict)
                 print(
@@ -1108,6 +1172,8 @@ def main():
                     flush=True,
                 )
                 self.best_state_dict = None
+
+    eta_callback = RealTimeETACallback()
 
     # Khởi tạo Trainer bằng CustomTrainer vừa tạo thay vì Trainer mặc định
     trainer = CustomTrainer(
@@ -1118,7 +1184,7 @@ def main():
         tokenizer=tokenizer,
         data_collator=data_collator,
         compute_metrics=compute_metrics,
-        callbacks=[RealTimeETACallback()],
+        callbacks=[eta_callback],
     )
 
     # Training
@@ -1126,19 +1192,25 @@ def main():
         checkpoint = last_checkpoint if last_checkpoint else None
         train_result = trainer.train(resume_from_checkpoint=checkpoint)
         metrics = train_result.metrics
-        if os.environ.get("SKIP_SAVE_MODEL_BIN", "1") != "1":
+        if data_args.save_best_checkpoint and trainer.is_world_process_zero():
+            best_dir = os.path.join(training_args.output_dir, "best_model")
+            trainer.save_model(best_dir)
+            logger.info(f"[BEST-CHECKPOINT] Saved best-val model to {best_dir}")
+        elif os.environ.get("SKIP_SAVE_MODEL_BIN", "1") != "1":
             trainer.save_model()  # Saves the tokenizer too for easy upload
 
         max_train_samples = (
             data_args.max_train_samples if data_args.max_train_samples is not None else len(train_dataset)
         )
         metrics["train_samples"] = min(max_train_samples, len(train_dataset))
+        metrics["best_val_step"] = int(eta_callback.best_step)
+        metrics["best_val_f1"] = float(eta_callback.best_f1)
 
         trainer.log_metrics("train", metrics)
         trainer.save_metrics("train", metrics)
         trainer.save_state()
 
-    # Evaluation
+    # Evaluation (on validation split when use_heldout_val=True)
     if training_args.do_eval:
         logger.info("*** Evaluate ***")
 
@@ -1146,19 +1218,21 @@ def main():
 
         max_val_samples = data_args.max_val_samples if data_args.max_val_samples is not None else len(eval_dataset)
         metrics["eval_samples"] = min(max_val_samples, len(eval_dataset))
+        metrics["best_val_step"] = int(eta_callback.best_step)
 
         trainer.log_metrics("eval", metrics)
         trainer.save_metrics("eval", metrics)
 
         if trainer.is_world_process_zero() and last_eval_diagnostics["data"] is not None:
-            diag_path = os.path.join(training_args.output_dir, "confusion_and_sequence_metrics.json")
+            val_diag_name = "val_confusion_and_sequence_metrics.json" if data_args.use_heldout_val else "confusion_and_sequence_metrics.json"
+            diag_path = os.path.join(training_args.output_dir, val_diag_name)
             with open(diag_path, "w", encoding="utf-8") as df:
                 json.dump(last_eval_diagnostics["data"], df, indent=2)
             logger.info(f"Saved confusion matrix & sequence accuracy diagnostics to {diag_path}")
 
-    # Predict
+    # Predict (untouched test split)
     if training_args.do_predict:
-        logger.info("*** Predict ***")
+        logger.info("*** Predict (Best-Val Checkpoint) ***")
 
         predictions, labels, metrics = trainer.predict(test_dataset)
         predictions = np.argmax(predictions, axis=2)
@@ -1173,10 +1247,12 @@ def main():
             for prediction, label in zip(predictions, labels)
         ]
 
+        metrics["best_val_step"] = int(eta_callback.best_step)
+        metrics["best_val_f1"] = float(eta_callback.best_f1)
         trainer.log_metrics("test", metrics)
         trainer.save_metrics("test", metrics)
 
-        # Save predictions and final test-set confusion matrix & sequence accuracy diagnostics
+        # Save predictions and untouched test-set confusion matrix & sequence accuracy diagnostics
         output_test_predictions_file = os.path.join(training_args.output_dir, "test_predictions.txt")
         if trainer.is_world_process_zero():
             with open(output_test_predictions_file, "w") as writer:
@@ -1188,9 +1264,22 @@ def main():
                 label_list=label_list,
                 dataset_name=data_args.dataset_name or "",
             )
-            diag_path = os.path.join(training_args.output_dir, "confusion_and_sequence_metrics.json")
-            with open(diag_path, "w", encoding="utf-8") as df:
-                json.dump(test_diag, df, indent=2)
+            for out_name in ["confusion_and_sequence_metrics.json", "test_confusion_and_sequence_metrics.json"]:
+                diag_path = os.path.join(training_args.output_dir, out_name)
+                with open(diag_path, "w", encoding="utf-8") as df:
+                    json.dump(test_diag, df, indent=2)
+
+        # Optional secondary untouched-test evaluation at final step T_max (zero checkpoint selection)
+        if data_args.use_heldout_val and eta_callback.last_state_dict is not None:
+            logger.info("*** Predict (Fixed Final-Step T_max Checkpoint) ***")
+            model.load_state_dict(eta_callback.last_state_dict)
+            eta_callback.last_state_dict = None
+            _, _, last_metrics = trainer.predict(test_dataset)
+            if trainer.is_world_process_zero():
+                last_out_path = os.path.join(training_args.output_dir, "test_final_step_results.json")
+                with open(last_out_path, "w", encoding="utf-8") as lf:
+                    json.dump(last_metrics, lf, indent=2)
+                logger.info(f"[CLEAN-VAL] Saved final-step T_max test metrics to {last_out_path}")
 
 
 def _mp_fn(index):
