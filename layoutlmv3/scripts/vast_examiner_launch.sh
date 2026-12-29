@@ -1,6 +1,8 @@
 #!/bin/bash
 # ==============================================================================
 # Turnkey Vast.ai Bootstrap & Detached Launcher — Examiner Follow-Up Suite
+# Optimized for /venv/main (PyTorch 2.x / Python 3.12) and /dev/shm RAM disk
+# when the root overlay filesystem is small (e.g. 8 GB).
 # Runs:
 #   Stage 1: Leakage-free progressive ablation (FUNSD 85/15, CORD official dev)
 #   Stage 2: SROIE third benchmark (90/10 train/val -> 347 untouched test)
@@ -11,30 +13,88 @@ set -e
 
 REPO_URL="${REPO_URL:-https://github.com/pn-minh/layoutlmv3-1.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
-WORKSPACE_DIR="${WORKSPACE_DIR:-/workspace}"
-REPO_DIR="${REPO_DIR:-$WORKSPACE_DIR/layoutlmv3-1}"
 MAX_WALLCLOCK_HOURS="${MAX_WALLCLOCK_HOURS:-10.0}"
 AUTO_DESTROY="${AUTO_DESTROY:-1}"
-BASE_JOBS_PER_GPU="${BASE_JOBS_PER_GPU:-2}"
+BASE_JOBS_PER_GPU="${BASE_JOBS_PER_GPU:-1}"
 LARGE_JOBS_PER_GPU="${LARGE_JOBS_PER_GPU:-1}"
 
+# Auto-select /dev/shm/examiner_ws when /dev/shm has >=30 GB free so small root overlays never fill up
+if [ -z "${WORKSPACE_DIR:-}" ]; then
+    SHM_FREE_KB=$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)
+    if [ "${SHM_FREE_KB:-0}" -ge 31457280 ]; then
+        WORKSPACE_DIR="/dev/shm/examiner_ws"
+    else
+        WORKSPACE_DIR="/workspace"
+    fi
+fi
+REPO_DIR="${REPO_DIR:-$WORKSPACE_DIR/layoutlmv3-1}"
+
 unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy || true
-mkdir -p "$WORKSPACE_DIR"
+export TMPDIR="/dev/shm/tmp"
+export HF_HOME="/dev/shm/hf_home"
+export HF_DATASETS_TRUST_REMOTE_CODE=1
+export UV_CACHE_DIR="/dev/shm/uv_cache"
+export PIP_CACHE_DIR="/dev/shm/pip_cache"
+export CONDA_PKGS_DIRS="/dev/shm/conda_pkgs"
+export SHARED_HF_CACHE="/dev/shm/hf_shared_cache"
+
+mkdir -p "$WORKSPACE_DIR" /workspace "$TMPDIR" "$HF_HOME" "$UV_CACHE_DIR" "$PIP_CACHE_DIR" "$SHARED_HF_CACHE"
+
+# Symlink convenient paths under /workspace -> $WORKSPACE_DIR when using RAM disk
+if [ "$WORKSPACE_DIR" != "/workspace" ]; then
+    for item in layoutlmv3-1 live_examiner_status.json vast_examiner_runner.log vast_examiner_bootstrap.log Examiner_FollowUp_All_Results.zip; do
+        if [ ! -e "/workspace/$item" ] || [ -L "/workspace/$item" ]; then
+            ln -sfn "$WORKSPACE_DIR/$item" "/workspace/$item"
+        fi
+    done
+fi
+
 exec > >(tee -a "$WORKSPACE_DIR/vast_examiner_bootstrap.log") 2>&1
 
 echo "======================================================================"
 echo "[EXAMINER LAUNCH] Bootstrapping LayoutLMv3 Examiner Follow-Up Suite"
-echo "Start Time: $(date '+%Y-%m-%d %H:%M:%S') | MaxHours=${MAX_WALLCLOCK_HOURS}h"
+echo "Start Time   : $(date '+%Y-%m-%d %H:%M:%S') | MaxHours=${MAX_WALLCLOCK_HOURS}h"
+echo "Workspace    : $WORKSPACE_DIR | BaseJobs/GPU=$BASE_JOBS_PER_GPU | LargeJobs/GPU=$LARGE_JOBS_PER_GPU"
 echo "======================================================================"
 nvidia-smi || true
+df -h / /dev/shm 2>/dev/null || df -h
+
+# Helper to read env vars even when non-login SSH shells drop container variables
+read_env_fallback() {
+    local name="$1"
+    local val="${!name:-}"
+    if [ -n "$val" ]; then
+        echo "$val"
+        return 0
+    fi
+    if [ -r /proc/1/environ ]; then
+        val=$(tr '\0' '\n' < /proc/1/environ | awk -F= -v k="$name" '$1==k {sub(/^[^=]*=/,""); print; exit}')
+        if [ -n "$val" ]; then
+            echo "$val"
+            return 0
+        fi
+    fi
+    if [ -r /etc/environment ]; then
+        val=$(awk -F= -v k="$name" '$1==k {sub(/^[^=]*=/,""); print; exit}' /etc/environment | tr -d '"' | tr -d "'")
+        if [ -n "$val" ]; then
+            echo "$val"
+            return 0
+        fi
+    fi
+    echo ""
+}
 
 for k in VAST_INSTANCE_ID CONTAINER_ID VAST_CONTAINERLABEL CONTAINER_LABEL; do
-    val="${!k:-}"
+    val=$(read_env_fallback "$k")
     if [[ "$val" =~ ([0-9]{5,}) ]]; then
         echo "${BASH_REMATCH[1]}" > "$WORKSPACE_DIR/vast_instance_id.txt"
+        echo "[INFO] Recorded Vast.ai Instance ID: ${BASH_REMATCH[1]} (from $k)"
         break
     fi
 done
+
+CAPTURED_CONTAINER_API_KEY="$(read_env_fallback CONTAINER_API_KEY)"
+CAPTURED_VAST_API_KEY="$(read_env_fallback VAST_API_KEY)"
 
 export DEBIAN_FRONTEND=noninteractive
 if ! command -v tmux >/dev/null 2>&1 || ! dpkg -s libgl1 >/dev/null 2>&1; then
@@ -51,45 +111,62 @@ else
     git reset --hard "origin/$REPO_BRANCH"
 fi
 
-cd "$REPO_DIR"
-mkdir -p /dev/shm/hf_home /dev/shm/conda_pkgs /dev/shm/pip_cache
-ln -sfn /dev/shm/hf_home "$WORKSPACE_DIR/.hf_home"
-export CONDA_PKGS_DIRS="/dev/shm/conda_pkgs"
-export PIP_CACHE_DIR="/dev/shm/pip_cache"
-export HF_HOME="$WORKSPACE_DIR/.hf_home"
-
-if [ ! -x "$WORKSPACE_DIR/miniconda3/bin/conda" ]; then
-    wget -q https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh -O /dev/shm/miniconda.sh
-    bash /dev/shm/miniconda.sh -b -p "$WORKSPACE_DIR/miniconda3"
-    rm -f /dev/shm/miniconda.sh
+# Activate preinstalled /venv/main (PyTorch 2.x / Python 3.12) first; fall back to Miniconda otherwise
+ACTIVATE_CMD=""
+if [ -x /venv/main/bin/python ]; then
+    echo "[ENV] Using preinstalled /venv/main ($(/venv/main/bin/python --version 2>&1))"
+    # shellcheck disable=SC1091
+    source /venv/main/bin/activate
+    ACTIVATE_CMD="source /venv/main/bin/activate"
+    if ! python -c "import transformers, datasets, accelerate, seqeval, sklearn, scipy, timm, einops, requests, matplotlib, layoutlmft" 2>/dev/null; then
+        if command -v uv >/dev/null 2>&1; then
+            uv pip install "transformers==4.44.2" "datasets==2.21.0" "accelerate>=0.26.0,<1.0.0" "seqeval==1.2.2" \
+                scikit-learn scipy timm einops requests matplotlib
+            uv pip install --no-build-isolation --no-deps -e "$REPO_DIR/layoutlmv3"
+        else
+            python -m pip install "transformers==4.44.2" "datasets==2.21.0" "accelerate>=0.26.0,<1.0.0" "seqeval==1.2.2" \
+                scikit-learn scipy timm einops requests matplotlib
+            python -m pip install --no-build-isolation --no-deps -e "$REPO_DIR/layoutlmv3"
+        fi
+    fi
+else
+    echo "[ENV] /venv/main not found; falling back to Miniconda3 layoutlmv3 env"
+    MINICONDA_DIR="$WORKSPACE_DIR/miniconda3"
+    if [ ! -x "$MINICONDA_DIR/bin/conda" ]; then
+        wget -q https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh -O /dev/shm/miniconda.sh
+        bash /dev/shm/miniconda.sh -b -p "$MINICONDA_DIR"
+        rm -f /dev/shm/miniconda.sh
+    fi
+    # shellcheck disable=SC1091
+    source "$MINICONDA_DIR/etc/profile.d/conda.sh"
+    conda config --set always_yes yes
+    if ! conda info --envs | grep -q "^layoutlmv3 "; then
+        conda create -n layoutlmv3 python=3.10 -y
+    fi
+    conda activate layoutlmv3
+    ACTIVATE_CMD="source $MINICONDA_DIR/etc/profile.d/conda.sh && conda activate layoutlmv3"
+    if ! python -c "import torch, transformers, datasets, seqeval, layoutlmft, requests" 2>/dev/null; then
+        python -m pip install torch torchvision
+        python -m pip install "transformers==4.44.2" "datasets==2.21.0" "accelerate>=0.26.0,<1.0.0" "seqeval==1.2.2" \
+            scikit-learn scipy timm einops requests matplotlib
+        python -m pip install --no-build-isolation --no-deps -e "$REPO_DIR/layoutlmv3"
+    fi
 fi
 
-source "$WORKSPACE_DIR/miniconda3/etc/profile.d/conda.sh"
-conda config --set always_yes yes
-if ! conda info --envs | grep -q "^layoutlmv3 "; then
-    conda create -n layoutlmv3 python=3.7.16 -y
-fi
-conda activate layoutlmv3
-
-if ! python -c "import torch, detectron2, transformers, datasets, seqeval, layoutlmft, requests" 2>/dev/null; then
-    python -m pip install --upgrade "pip<24.1" "setuptools<68.0" "wheel<0.43"
-    python -m pip install torch==1.10.0+cu111 torchvision==0.11.1+cu111 -f https://download.pytorch.org/whl/cu111/torch_stable.html
-    python -m pip install detectron2 -f https://dl.fbaipublicfiles.com/detectron2/wheels/cu111/torch1.10/index.html
-    python -m pip install -r layoutlmv3/requirements.txt
-    python -m pip install requests psutil matplotlib scikit-learn
-    python -m pip install -e layoutlmv3/
-fi
+# Clear package caches immediately to keep /dev/shm headroom high
+rm -rf /dev/shm/uv_cache /dev/shm/pip_cache /dev/shm/conda_pkgs 2>/dev/null || true
 
 cd "$REPO_DIR/layoutlmv3"
 python scripts/prepare_datasets.py
 
-# Pre-cache base & large checkpoints locally
+# Pre-cache base & large checkpoints locally inside $REPO_DIR/layoutlmv3/models
 python - << 'PY'
 import os, torch
 from transformers import AutoConfig, AutoTokenizer, AutoModelForTokenClassification
 for name in ["microsoft/layoutlmv3-base", "microsoft/layoutlmv3-large"]:
     target = os.path.join("models", name.split("/")[-1])
     if not os.path.isdir(target):
+        print(f"[PRE-CACHE] Downloading {name} -> {target}", flush=True)
         cfg = AutoConfig.from_pretrained(name)
         tok = AutoTokenizer.from_pretrained(name)
         mdl = AutoModelForTokenClassification.from_pretrained(name)
@@ -106,25 +183,26 @@ for name in ["microsoft/layoutlmv3-base", "microsoft/layoutlmv3-large"]:
                 del sd[k]
             torch.save(sd, bin_path + ".tmp")
             os.replace(bin_path + ".tmp", bin_path)
+    st_path = os.path.join(target, "model.safetensors")
+    if os.path.isfile(st_path) and os.path.isfile(bin_path):
+        os.remove(st_path)
 PY
 
 # Pre-warm FUNSD, CORD, and SROIE in shared RAM-disk Arrow cache
-export SHARED_HF_CACHE="/dev/shm/hf_shared_cache"
-mkdir -p "$SHARED_HF_CACHE"
 for DS in funsd cord sroie; do
     if [ ! -f "$SHARED_HF_CACHE/.ready_${DS}" ]; then
         echo "[PRE-WARM] Building shared cache for ${DS}..."
         for SEG_FLAG in "--use_segment_head" ""; do
-            HF_DATASETS_CACHE="$SHARED_HF_CACHE" SKIP_SAVE_MODEL_BIN=1 CUDA_VISIBLE_DEVICES=0 \
+            HF_DATASETS_CACHE="$SHARED_HF_CACHE" HF_DATASETS_TRUST_REMOTE_CODE=1 SKIP_SAVE_MODEL_BIN=1 CUDA_VISIBLE_DEVICES=0 \
             python examples/run_funsd_cord.py \
                 --dataset_name "$DS" --do_train --do_eval --use_heldout_val True \
-                --model_name_or_path "models/layoutlmv3-base" --output_dir "/tmp/prewarm_${DS}" \
+                --model_name_or_path "models/layoutlmv3-base" --output_dir "$TMPDIR/prewarm_${DS}" \
                 --segment_level_layout 1 --visual_embed 1 --input_size 224 \
                 --pad_to_max_length False --cache_dataset_in_vram False --skip_batch_debug True \
                 --max_steps 1 --save_strategy no --evaluation_strategy no \
                 --per_device_train_batch_size 2 --fp16 True --report_to none --overwrite_output_dir \
                 $SEG_FLAG || true
-            rm -rf "/tmp/prewarm_${DS}"
+            rm -rf "$TMPDIR/prewarm_${DS}"
         done
         touch "$SHARED_HF_CACHE/.ready_${DS}"
     fi
@@ -135,7 +213,7 @@ python - << 'PY'
 import torch
 from layoutlmft.models.layoutlmv3.configuration_layoutlmv3 import LayoutLMv3Config
 from layoutlmft.models.layoutlmv3.modeling_layoutlmv3_segment import LayoutLMv3ForSegmentTokenClassification
-from scripts.run_ocr_stress_test import apply_skew_to_bboxes, estimate_skew_angle, deskew_bboxes, split_merged_segments_by_gap
+from scripts.run_ocr_stress_test import split_merged_segments_by_gap
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 for name, use_hpe in [("scm_only", False), ("scm_hpe", True)]:
@@ -167,13 +245,14 @@ assert split_out == [0, 0, 1], f"Unexpected split_out: {split_out}"
 print("[SMOKE OK] OCR stress geometric fallback verified")
 PY
 
-rm -rf /dev/shm/conda_pkgs /dev/shm/pip_cache 2>/dev/null || true
+df -h / /dev/shm 2>/dev/null || df -h
 
-RUN_CMD="source $WORKSPACE_DIR/miniconda3/etc/profile.d/conda.sh && conda activate layoutlmv3 && \
+RUN_CMD="$ACTIVATE_CMD && \
 export MAX_WALLCLOCK_HOURS='$MAX_WALLCLOCK_HOURS' AUTO_DESTROY='$AUTO_DESTROY' \
 BASE_JOBS_PER_GPU='$BASE_JOBS_PER_GPU' LARGE_JOBS_PER_GPU='$LARGE_JOBS_PER_GPU' \
-SHARED_HF_CACHE='/dev/shm/hf_shared_cache' WORKSPACE_DIR='$WORKSPACE_DIR' REPO_DIR='$REPO_DIR' \
-CONTAINER_API_KEY='${CONTAINER_API_KEY:-}' VAST_API_KEY='${VAST_API_KEY:-}' && \
+SHARED_HF_CACHE='$SHARED_HF_CACHE' HF_HOME='$HF_HOME' TMPDIR='$TMPDIR' HF_DATASETS_TRUST_REMOTE_CODE=1 \
+WORKSPACE_DIR='$WORKSPACE_DIR' REPO_DIR='$REPO_DIR' \
+CONTAINER_API_KEY='$CAPTURED_CONTAINER_API_KEY' VAST_API_KEY='$CAPTURED_VAST_API_KEY' && \
 python -u $REPO_DIR/layoutlmv3/scripts/vast_examiner_runner.py"
 
 if command -v tmux >/dev/null 2>&1; then

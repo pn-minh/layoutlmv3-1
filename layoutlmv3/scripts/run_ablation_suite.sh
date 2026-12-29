@@ -16,6 +16,9 @@ cd "$PROJECT_DIR"
 export PYTHONPATH="$PROJECT_DIR:$PYTHONPATH"
 export TOKENIZERS_PARALLELISM=false
 export WANDB_DISABLED=true
+export HF_DATASETS_TRUST_REMOTE_CODE=1
+export TMPDIR="${TMPDIR:-/dev/shm/tmp}"
+mkdir -p "$TMPDIR"
 
 # Raise file descriptor limit to prevent IPC socket exhaustion on multi-GPU runs
 ulimit -n 65535 2>/dev/null || true
@@ -430,9 +433,6 @@ if [ "${USE_HELDOUT_VAL:-0}" = "1" ]; then
     fi
     VAL_ARGS+=(--use_heldout_val True --val_split_ratio "$VAL_SPLIT_RATIO" --val_split_seed "${VAL_SPLIT_SEED:-42}")
 fi
-if [ "${SAVE_BEST_CHECKPOINT:-0}" = "1" ]; then
-    VAL_ARGS+=(--save_best_checkpoint True)
-fi
 
 SUITE_START=$(date +%s)
 TOTAL_SEEDS=${#SEEDS[@]}
@@ -442,6 +442,11 @@ for SEED in "${SEEDS[@]}"
 do
     SEED_IDX=$((SEED_IDX + 1))
     OUT_DIR="${BASE_OUT_DIR}-seed${SEED}"
+
+    SEED_VAL_ARGS=("${VAL_ARGS[@]}")
+    if [ "${SAVE_BEST_CHECKPOINT:-0}" = "1" ] && [ "$SEED" = "42" ]; then
+        SEED_VAL_ARGS+=(--save_best_checkpoint True)
+    fi
 
     echo ""
     echo "============================================================"
@@ -504,7 +509,7 @@ do
         --seed "$SEED" \
         --overwrite_output_dir \
         "${CACHE_ARGS[@]}" \
-        "${VAL_ARGS[@]}" \
+        "${SEED_VAL_ARGS[@]}" \
         "${EXTRA_ARGS[@]}"
 
     SEED_END=$(date +%s)

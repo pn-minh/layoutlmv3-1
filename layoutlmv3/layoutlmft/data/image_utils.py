@@ -33,7 +33,7 @@ def load_image(image_path):
     # Pure PIL fallback when detectron2 is not installed (PyTorch 2.x / Python 3.12 environments)
     pil_img = Image.open(image_path).convert("RGB")
     w, h = pil_img.size
-    resized = pil_img.resize((224, 224), Image.BILINEAR)
+    resized = pil_img.resize((224, 224), getattr(Image, "Resampling", Image).BILINEAR)
     arr_bgr = np.asarray(resized, dtype=np.uint8)[:, :, ::-1].copy()
     image = torch.from_numpy(arr_bgr).permute(2, 0, 1)
     return image, (w, h)

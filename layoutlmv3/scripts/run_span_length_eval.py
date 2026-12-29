@@ -5,6 +5,7 @@ and Boundary Split/Merge vs. Role Classification Error Breakdown across seeds
 from saved test_predictions.txt files.
 Outputs: logs/span_length_and_error_analysis.json
 """
+import inspect
 import os
 import sys
 import json
@@ -163,7 +164,10 @@ def load_gold_sequences(dataset_name: str):
         mod = layoutlmft.data.sroie
     else:
         raise ValueError(f"Unsupported dataset: {dataset_name}")
-    ds = load_dataset(os.path.abspath(mod.__file__))
+    _ld_kwargs = {}
+    if "trust_remote_code" in inspect.signature(load_dataset).parameters:
+        _ld_kwargs["trust_remote_code"] = True
+    ds = load_dataset(os.path.abspath(mod.__file__), **_ld_kwargs)
     test_ds = ds["test"]
     col = "ner_tags"
     feat = test_ds.features[col].feature

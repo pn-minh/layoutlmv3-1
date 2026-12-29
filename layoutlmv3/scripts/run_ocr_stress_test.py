@@ -223,6 +223,7 @@ def _compute_hpe_ids(bboxes: Sequence[Sequence[int]]):
 
 
 def _run_gpu_stress_evaluation():
+    import inspect
     import numpy as np
     import torch
     from datasets import load_dataset
@@ -245,14 +246,17 @@ def _run_gpu_stress_evaluation():
     merge_probs = [0.0, 0.10, 0.25, 0.50]
 
     transform_img = transforms.Compose([
-        transforms.Resize((224, 224), interpolation=Image.BICUBIC),
+        transforms.Resize((224, 224), interpolation=transforms.InterpolationMode.BICUBIC),
         transforms.ToTensor(),
         transforms.Normalize(mean=(0.5, 0.5, 0.5), std=(0.5, 0.5, 0.5)),
     ])
 
     def eval_checkpoint(ckpt_dir: Path, dataset_name: str, is_seg_cls: bool, angle_deg: float, merge_prob: float, use_fallback: bool):
         ds_mod = funsd_mod if dataset_name == "funsd" else cord_mod
-        ds = load_dataset(os.path.abspath(ds_mod.__file__))["test"]
+        _ld_kwargs = {}
+        if "trust_remote_code" in inspect.signature(load_dataset).parameters:
+            _ld_kwargs["trust_remote_code"] = True
+        ds = load_dataset(os.path.abspath(ds_mod.__file__), **_ld_kwargs)["test"]
         text_col = "words" if "words" in ds.column_names else "tokens"
         label_list = ds.features["ner_tags"].feature.names
 

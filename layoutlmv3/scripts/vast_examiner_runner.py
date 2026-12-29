@@ -47,11 +47,29 @@ GDRIVE_SUBFOLDER = os.environ.get("GDRIVE_SUBFOLDER", "Experiments & Logs")
 MAX_WALLCLOCK_HOURS = float(os.environ.get("MAX_WALLCLOCK_HOURS", "10.0"))
 AUTO_DESTROY = os.environ.get("AUTO_DESTROY", "1").strip() in ("1", "true", "True", "yes")
 OFFLINE_MODE = os.environ.get("OFFLINE_MODE", "0").strip() in ("1", "true", "True", "yes")
-BASE_JOBS_PER_GPU = int(os.environ.get("BASE_JOBS_PER_GPU", "2"))
+BASE_JOBS_PER_GPU = int(os.environ.get("BASE_JOBS_PER_GPU", "1"))
 LARGE_JOBS_PER_GPU = int(os.environ.get("LARGE_JOBS_PER_GPU", "1"))
 CELL_TIMEOUT_SEC = int(os.environ.get("CELL_TIMEOUT_SEC", "10800"))
 
-WORKSPACE_DIR = Path(os.environ.get("WORKSPACE_DIR", "/workspace"))
+
+def _default_workspace_dir() -> Path:
+    env_ws = os.environ.get("WORKSPACE_DIR")
+    if env_ws:
+        return Path(env_ws)
+    shm = Path("/dev/shm")
+    if shm.is_dir():
+        try:
+            free_gb = shutil.disk_usage(str(shm)).free / (1024 ** 3)
+            if free_gb >= 30.0:
+                return shm / "examiner_ws"
+        except Exception:
+            pass
+    return Path("/workspace")
+
+
+WORKSPACE_DIR = _default_workspace_dir()
+TMP_DIR = Path(os.environ.get("TMPDIR", "/dev/shm/tmp" if Path("/dev/shm").is_dir() else "/tmp"))
+TMP_DIR.mkdir(parents=True, exist_ok=True)
 REPO_DIR = Path(os.environ.get("REPO_DIR", str(WORKSPACE_DIR / "layoutlmv3-1")))
 LAYOUT_DIR = REPO_DIR / "layoutlmv3"
 LOG_DIR = LAYOUT_DIR / "logs"
@@ -146,6 +164,39 @@ def upload_to_gdrive(file_path: Path, subfolder: str = GDRIVE_SUBFOLDER, max_ret
     return False
 
 
+def get_python_bin() -> str:
+    for c in [
+        "/venv/main/bin/python",
+        "/workspace/miniconda3/envs/layoutlmv3/bin/python",
+        "/opt/miniforge3/envs/layoutlmv3/bin/python",
+        sys.executable,
+    ]:
+        if Path(c).exists():
+            return c
+    return sys.executable
+
+
+def _read_proc_or_etc_env(var_name: str) -> str:
+    val = os.environ.get(var_name, "").strip()
+    if val:
+        return val
+    try:
+        raw = Path("/proc/1/environ").read_bytes().decode("utf-8", errors="ignore")
+        for entry in raw.split("\x00"):
+            if entry.startswith(f"{var_name}="):
+                return entry.split("=", 1)[1].strip()
+    except Exception:
+        pass
+    try:
+        for line in Path("/etc/environment").read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = line.strip()
+            if line.startswith(f"{var_name}="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except Exception:
+        pass
+    return ""
+
+
 def run_job(job: Dict, gpu_id: int) -> bool:
     jid = job["id"]
     env = os.environ.copy()
@@ -155,13 +206,16 @@ def run_job(job: Dict, gpu_id: int) -> bool:
     env["CLEANVAL_LOG_SUBDIR"] = "1"
     env["SEEDS_OVERRIDE"] = job.get("seeds", "42 123 1993")
     env["SAVE_BEST_CHECKPOINT"] = "1" if job.get("save_ckpt", False) else "0"
-    env["SHARED_HF_CACHE"] = "/dev/shm/hf_shared_cache"
+    env["SHARED_HF_CACHE"] = os.environ.get("SHARED_HF_CACHE", "/dev/shm/hf_shared_cache")
+    env["HF_HOME"] = os.environ.get("HF_HOME", "/dev/shm/hf_home")
+    env["HF_DATASETS_TRUST_REMOTE_CODE"] = "1"
+    env["TMPDIR"] = str(TMP_DIR)
     if job["dataset"] in ("cord", "sroie"):
         env["CONT_V2_LAMBDA"] = "0.015"
     else:
         env["CONT_V2_LAMBDA"] = "0.03"
 
-    log_path = Path(f"/tmp/examiner_{jid}.log")
+    log_path = TMP_DIR / f"examiner_{jid}.log"
     cmd = ["bash", "scripts/run_ablation_suite.sh", job["dataset"], job["variant"], job["mode"]]
     log(f"[START GPU {gpu_id}] {jid}: {' '.join(cmd)}")
     STATE["active_workers"][f"gpu{gpu_id}_{jid}"] = {"job_id": jid, "started_at": time.time()}
@@ -225,16 +279,22 @@ def run_stage(stage_name: str, jobs: List[Dict], num_gpus: int, jobs_per_gpu: in
 def run_stage3_and_upload() -> bool:
     STATE["pipeline_status"] = "STAGE_3_DIAGNOSTICS_AND_UPLOAD"
     write_status()
-    py = sys.executable
+    py = get_python_bin()
+
+    common_env = os.environ.copy()
+    common_env["HF_HOME"] = os.environ.get("HF_HOME", "/dev/shm/hf_home")
+    common_env["HF_DATASETS_CACHE"] = os.environ.get("SHARED_HF_CACHE", "/dev/shm/hf_shared_cache")
+    common_env["HF_DATASETS_TRUST_REMOTE_CODE"] = "1"
+    common_env["TMPDIR"] = str(TMP_DIR)
 
     # 1. 5-stage parameter / latency / throughput / VRAM benchmark
     bench_script = LAYOUT_DIR / "scripts" / "run_latency_vram_benchmark.py"
     if bench_script.exists():
-        res = subprocess.run([py, str(bench_script)], cwd=str(LAYOUT_DIR), capture_output=True, text=True, timeout=600)
+        res = subprocess.run([py, str(bench_script)], cwd=str(LAYOUT_DIR), env=common_env, capture_output=True, text=True, timeout=600)
         log(f"[BENCHMARK] rc={res.returncode}\n{res.stdout.strip()}")
 
     # 2. Multi-dataset span-length evaluation (FUNSD, CORD, SROIE + 4+ bucket)
-    span_env = os.environ.copy()
+    span_env = common_env.copy()
     span_env["SPAN_LOGS_DIR"] = str(CLEANVAL_DIR)
     span_script = LAYOUT_DIR / "scripts" / "run_span_length_eval.py"
     if span_script.exists():
@@ -244,7 +304,7 @@ def run_stage3_and_upload() -> bool:
     # 3. OCR skew & cross-column merging stress test + adaptive geometric fallback
     stress_script = LAYOUT_DIR / "scripts" / "run_ocr_stress_test.py"
     if stress_script.exists():
-        res = subprocess.run([py, str(stress_script)], cwd=str(LAYOUT_DIR), capture_output=True, text=True, timeout=1800)
+        res = subprocess.run([py, str(stress_script)], cwd=str(LAYOUT_DIR), env=common_env, capture_output=True, text=True, timeout=1800)
         log(f"[STRESS TEST] rc={res.returncode}\n{res.stdout.strip()}")
 
     # 4. Package Examiner_FollowUp_All_Results.zip
@@ -260,8 +320,10 @@ def run_stage3_and_upload() -> bool:
                         continue
                     rel = p.relative_to(base)
                     zf.write(p, arcname=f"{prefix}/{rel}")
-        for lf in sorted(Path("/tmp").glob("examiner_*.log")):
-            zf.write(lf, arcname=f"worker_logs/{lf.name}")
+        for log_root in sorted({TMP_DIR, Path("/tmp")}):
+            if log_root.exists():
+                for lf in sorted(log_root.glob("examiner_*.log")):
+                    zf.write(lf, arcname=f"worker_logs/{lf.name}")
         if RUNNER_LOG.exists():
             zf.write(RUNNER_LOG, arcname=RUNNER_LOG.name)
         if LIVE_STATUS_PATH.exists():
@@ -281,7 +343,7 @@ def detect_instance_id() -> Optional[str]:
         if v.isdigit():
             return v
     for k in ["VAST_INSTANCE_ID", "CONTAINER_ID", "VAST_CONTAINERLABEL", "CONTAINER_LABEL"]:
-        v = os.environ.get(k, "")
+        v = _read_proc_or_etc_env(k)
         m = re.search(r"(\d{5,})", v)
         if m:
             return m.group(1)
@@ -293,7 +355,7 @@ def self_destruct():
         log("[SELF-DESTRUCT] AUTO_DESTROY=0; leaving instance running.")
         return
     inst_id = detect_instance_id()
-    key = os.environ.get("CONTAINER_API_KEY", "") or os.environ.get("VAST_API_KEY", "")
+    key = _read_proc_or_etc_env("CONTAINER_API_KEY") or _read_proc_or_etc_env("VAST_API_KEY")
     if not inst_id or not key:
         log(f"[WARN] Missing instance ID ({inst_id}) or API key; destroy manually.")
         return
