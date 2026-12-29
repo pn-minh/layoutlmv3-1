@@ -184,6 +184,15 @@ for name in ["microsoft/layoutlmv3-base", "microsoft/layoutlmv3-large"]:
             torch.save(sd, bin_path + ".tmp")
             os.replace(bin_path + ".tmp", bin_path)
     st_path = os.path.join(target, "model.safetensors")
+    if os.path.isfile(st_path):
+        from safetensors.torch import load_file, save_file
+        sd = load_file(st_path)
+        removed = [k for k in list(sd.keys()) if k.startswith("classifier.")]
+        if removed:
+            for k in removed:
+                del sd[k]
+            save_file(sd, st_path + ".tmp")
+            os.replace(st_path + ".tmp", st_path)
     if os.path.isfile(st_path) and os.path.isfile(bin_path):
         os.remove(st_path)
 PY

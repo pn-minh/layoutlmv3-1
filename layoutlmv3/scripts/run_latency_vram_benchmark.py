@@ -83,7 +83,7 @@ def benchmark_config(variant: str, mode: str, num_warmup: int = 10, num_iters: i
     )
 
     model_cls = LayoutLMv3ForSegmentTokenClassification if use_seg_cls else LayoutLMv3ForTokenClassification
-    model = model_cls.from_pretrained(model_path, config=config).to(device)
+    model = model_cls.from_pretrained(model_path, config=config, ignore_mismatched_sizes=True).to(device)
 
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
