@@ -202,8 +202,14 @@ def main():
                         continue
                     with open(pred_file, "r") as f:
                         pred_docs = [line.strip().split() for line in f if line.strip()]
-                    if len(pred_docs) == len(gold_docs):
-                        seed_analyses.append(evaluate_predictions(gold_docs, pred_docs))
+                    gold_file = os.path.join(os.path.dirname(pred_file), "test_gold_labels.txt")
+                    if os.path.exists(gold_file):
+                        with open(gold_file, "r") as gf:
+                            seed_gold_docs = [line.strip().split() for line in gf if line.strip()]
+                    else:
+                        seed_gold_docs = gold_docs
+                    if len(pred_docs) == len(seed_gold_docs):
+                        seed_analyses.append(evaluate_predictions(seed_gold_docs, pred_docs))
 
                 if not seed_analyses:
                     continue

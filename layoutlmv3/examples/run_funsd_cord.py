@@ -915,7 +915,11 @@ def main():
         if training_args.do_eval:
             eval_dataset = GPUCachedDataset(eval_dataset, cache_device, valid_fwd_keys, split_name="eval")
         if training_args.do_predict:
-            if training_args.do_eval and data_args.max_val_samples == data_args.max_test_samples:
+            if (
+                training_args.do_eval
+                and not data_args.use_heldout_val
+                and data_args.max_val_samples == data_args.max_test_samples
+            ):
                 test_dataset = eval_dataset
             else:
                 test_dataset = GPUCachedDataset(test_dataset, cache_device, valid_fwd_keys, split_name="test")
@@ -1249,17 +1253,22 @@ def main():
             for prediction, label in zip(predictions, labels)
         ]
 
+        metrics["test_samples"] = len(test_dataset)
         metrics["best_val_step"] = int(eta_callback.best_step)
         metrics["best_val_f1"] = float(eta_callback.best_f1)
         trainer.log_metrics("test", metrics)
         trainer.save_metrics("test", metrics)
 
-        # Save predictions and untouched test-set confusion matrix & sequence accuracy diagnostics
+        # Save predictions, aligned gold labels (matches sliding windows 1:1), and untouched test diagnostics
         output_test_predictions_file = os.path.join(training_args.output_dir, "test_predictions.txt")
+        output_test_gold_file = os.path.join(training_args.output_dir, "test_gold_labels.txt")
         if trainer.is_world_process_zero():
             with open(output_test_predictions_file, "w") as writer:
                 for prediction in true_predictions:
                     writer.write(" ".join(prediction) + "\n")
+            with open(output_test_gold_file, "w") as gwriter:
+                for gold_seq in true_labels:
+                    gwriter.write(" ".join(gold_seq) + "\n")
             test_diag = compute_confusion_and_sequence_metrics(
                 true_labels=true_labels,
                 true_predictions=true_predictions,
