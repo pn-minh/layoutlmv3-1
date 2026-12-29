@@ -191,7 +191,7 @@ for name in ["microsoft/layoutlmv3-base", "microsoft/layoutlmv3-large"]:
         if removed:
             for k in removed:
                 del sd[k]
-            save_file(sd, st_path + ".tmp")
+            save_file(sd, st_path + ".tmp", metadata={"format": "pt"})
             os.replace(st_path + ".tmp", st_path)
     if os.path.isfile(st_path) and os.path.isfile(bin_path):
         os.remove(st_path)
