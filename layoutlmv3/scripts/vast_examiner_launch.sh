@@ -198,7 +198,8 @@ for name in ["microsoft/layoutlmv3-base", "microsoft/layoutlmv3-large"]:
         os.remove(st_path)
 PY
 
-# Build pre-tokenized RAM-disk .pt caches ONCE using 16 Threadripper workers (eliminates 84 redundant PNG decode passes!)
+# Build pre-tokenized RAM-disk .pt caches ONCE in parallel (3 separate single-process jobs -> zero fork deadlock, 3x faster!)
+PT_PIDS=()
 for DS in funsd cord sroie; do
     if [ "$DS" = "sroie" ]; then
         VR="0.10"
@@ -212,24 +213,40 @@ for DS in funsd cord sroie; do
     fi
     PT_FILE="$PRETOKENIZED_PT_DIR/${DS}_hv1_${PT_TAG}_s42_pad0_sz224_lat0.pt"
     if [ ! -f "$PT_FILE" ]; then
-        echo "[PT-CACHE] Building parallel pre-tokenized cache for ${DS} -> ${PT_FILE}..."
-        HF_DATASETS_CACHE="$SHARED_HF_CACHE" HF_DATASETS_TRUST_REMOTE_CODE=1 \
-        PRETOKENIZED_PT_DIR="$PRETOKENIZED_PT_DIR" BUILD_PRETOKENIZED_PT=1 EXIT_AFTER_PT_CACHE=1 \
-        CUDA_VISIBLE_DEVICES=0 \
-        python examples/run_funsd_cord.py \
-            --dataset_name "$DS" --do_train --do_eval --do_predict \
-            --use_heldout_val True --val_split_ratio "$VR" --val_split_seed 42 \
-            --use_segment_head --preprocessing_num_workers 16 \
-            --model_name_or_path "models/layoutlmv3-base" --output_dir "$TMPDIR/ptbuild_${DS}" \
-            --segment_level_layout 1 --visual_embed 1 --input_size 224 \
-            --pad_to_max_length False --cache_dataset_in_vram False --skip_batch_debug True \
-            --max_steps 1 --save_strategy no --evaluation_strategy no \
-            --per_device_train_batch_size 2 --fp16 True --report_to none --overwrite_output_dir
-        rm -rf "$TMPDIR/ptbuild_${DS}"
+        echo "[PT-CACHE] Building pre-tokenized cache for ${DS} -> ${PT_FILE}..."
+        (
+            HF_DATASETS_CACHE="$SHARED_HF_CACHE" HF_DATASETS_TRUST_REMOTE_CODE=1 \
+            PRETOKENIZED_PT_DIR="$PRETOKENIZED_PT_DIR" BUILD_PRETOKENIZED_PT=1 EXIT_AFTER_PT_CACHE=1 \
+            CUDA_VISIBLE_DEVICES="" \
+            python examples/run_funsd_cord.py \
+                --dataset_name "$DS" --do_train --do_eval --do_predict \
+                --use_heldout_val True --val_split_ratio "$VR" --val_split_seed 42 \
+                --use_segment_head \
+                --model_name_or_path "models/layoutlmv3-base" --output_dir "$TMPDIR/ptbuild_${DS}" \
+                --segment_level_layout 1 --visual_embed 1 --input_size 224 \
+                --pad_to_max_length False --cache_dataset_in_vram False --skip_batch_debug True \
+                --max_steps 1 --save_strategy no --evaluation_strategy no \
+                --per_device_train_batch_size 2 --fp16 False --report_to none --overwrite_output_dir \
+                > "$TMPDIR/ptbuild_${DS}.log" 2>&1
+            rm -rf "$TMPDIR/ptbuild_${DS}"
+        ) &
+        PT_PIDS+=($!)
     else
         echo "[PT-CACHE] Ready: ${PT_FILE}"
     fi
 done
+
+if [ "${#PT_PIDS[@]}" -gt 0 ]; then
+    PT_FAIL=0
+    for pid in "${PT_PIDS[@]}"; do
+        wait "$pid" || PT_FAIL=1
+    done
+    tail -n 5 "$TMPDIR"/ptbuild_*.log 2>/dev/null || true
+    if [ "$PT_FAIL" -ne 0 ]; then
+        echo "ERROR: One or more .pt cache builds failed!"
+        exit 1
+    fi
+fi
 
 # 1-step untouched-test disjoint assertion using the fast .pt cache
 echo "[VERIFY] Running 1-step untouched-test assertion on FUNSD (.pt cache fast-load)..."
