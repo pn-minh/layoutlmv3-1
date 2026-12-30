@@ -337,6 +337,8 @@ def _run_gpu_stress_evaluation():
         if "trust_remote_code" in inspect.signature(load_dataset).parameters:
             _ld_kwargs["trust_remote_code"] = True
         ds = load_dataset(os.path.abspath(ds_mod.__file__), **_ld_kwargs)["test"]
+        if "image" in ds.column_names:
+            ds = ds.remove_columns(["image"])
         text_col = "words" if "words" in ds.column_names else "tokens"
         label_list = ds.features["ner_tags"].feature.names
 
