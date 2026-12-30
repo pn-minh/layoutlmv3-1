@@ -226,18 +226,21 @@ def _run_gpu_stress_evaluation():
     import concurrent.futures
     import inspect
     import torch
+    script_dir = Path(__file__).resolve().parent
+    project_dir = script_dir.parent
+    if str(project_dir) not in sys.path:
+        sys.path.insert(0, str(project_dir))
     from datasets import load_dataset
     from seqeval.metrics import f1_score as seqeval_f1_score
-    from transformers import AutoTokenizer, AutoConfig
     from torchvision import transforms
     from layoutlmft.data.image_utils import pil_loader
+    from layoutlmft.models.layoutlmv3.configuration_layoutlmv3 import LayoutLMv3Config
+    from layoutlmft.models.layoutlmv3.tokenization_layoutlmv3_fast import LayoutLMv3TokenizerFast
     from layoutlmft.models.layoutlmv3.modeling_layoutlmv3 import LayoutLMv3ForTokenClassification
     from layoutlmft.models.layoutlmv3.modeling_layoutlmv3_segment import LayoutLMv3ForSegmentTokenClassification
     import layoutlmft.data.funsd as funsd_mod
     import layoutlmft.data.cord as cord_mod
 
-    script_dir = Path(__file__).resolve().parent
-    project_dir = script_dir.parent
     cleanval_dir = project_dir / "logs" / "cleanval"
     num_gpus = torch.cuda.device_count() if torch.cuda.is_available() else 0
 
@@ -366,8 +369,10 @@ def _run_gpu_stress_evaluation():
             if not ckpt.is_dir():
                 print(f"[STRESS] Skipping missing checkpoint: {ckpt}", flush=True)
                 continue
-            cfg = AutoConfig.from_pretrained(str(ckpt))
-            tok = AutoTokenizer.from_pretrained(str(ckpt), use_fast=True, add_prefix_space=True)
+            cfg = LayoutLMv3Config.from_pretrained(str(ckpt))
+            tok = LayoutLMv3TokenizerFast.from_pretrained(
+                str(ckpt), tokenizer_file=None, use_fast=True, add_prefix_space=True
+            )
             cls = LayoutLMv3ForSegmentTokenClassification if is_seg else LayoutLMv3ForTokenClassification
             model = cls.from_pretrained(str(ckpt), config=cfg).to(device).eval()
 
