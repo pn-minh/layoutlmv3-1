@@ -502,7 +502,6 @@ do
         --per_device_eval_batch_size "$EVAL_BS" \
         --gradient_accumulation_steps "$GRAD_ACC" \
         --fp16 True \
-        --fp16_full_eval True \
         --disable_tqdm True \
         --dataloader_num_workers 0 \
         --dataloader_pin_memory False \

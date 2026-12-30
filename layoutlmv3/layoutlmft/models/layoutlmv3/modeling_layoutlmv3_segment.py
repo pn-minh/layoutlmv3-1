@@ -547,8 +547,9 @@ class LayoutLMv3ForSegmentTokenClassification(LayoutLMv3PreTrainedModel):
 
         # Project text tokens and visual patches into shared space in true FP32 (autocast disabled)
         with torch.cuda.amp.autocast(enabled=False):
-            text_proj = self.contrastive_text_proj(text_hidden.float()).float()
-            img_proj = self.contrastive_img_proj(patch_hidden.float()).float()
+            proj_dtype = next(self.contrastive_text_proj.parameters()).dtype
+            text_proj = self.contrastive_text_proj(text_hidden.to(proj_dtype)).float()
+            img_proj = self.contrastive_img_proj(patch_hidden.to(proj_dtype)).float()
             z_text = F.normalize(text_proj, p=2, dim=-1, eps=1e-6)  # (B, L, D_proj)
             z_img = F.normalize(img_proj, p=2, dim=-1, eps=1e-6)    # (B, N_patches, D_proj)
 
@@ -730,10 +731,10 @@ class LayoutLMv3ForSegmentTokenClassification(LayoutLMv3PreTrainedModel):
 
         pooled_sequence = self.dropout(pooled_sequence)
         logits = self.classifier(pooled_sequence)
-        # ====== TÍNH CÁC LOSS PHỤ ======
+        # ====== TÍNH CÁC LOSS PHỤ (strictly training-only; discarded at eval/predict) ======
         aux_loss = torch.tensor(0.0, device=logits.device)
 
-        if labels is not None:
+        if self.training and labels is not None:
             # ====== INTRA-LINE BOUNDARY LOSS ======
             if self.boundary_classifier is not None:
                 entity_ids_for_loss = entity_ids

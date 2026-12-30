@@ -134,11 +134,14 @@ def detect_gpu_count() -> int:
 
 
 def write_status():
-    try:
-        STATE["elapsed_hours"] = round(elapsed_hours(), 3)
-        LIVE_STATUS_PATH.write_text(json.dumps(STATE, indent=2), encoding="utf-8")
-    except Exception:
-        pass
+    with LOG_LOCK:
+        try:
+            STATE["elapsed_hours"] = round(elapsed_hours(), 3)
+            tmp = LIVE_STATUS_PATH.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(STATE, indent=2), encoding="utf-8")
+            os.replace(tmp, LIVE_STATUS_PATH)
+        except Exception:
+            pass
 
 
 def upload_to_gdrive(file_path: Path, subfolder: str = GDRIVE_SUBFOLDER, max_retries: int = 5) -> bool:
@@ -266,7 +269,7 @@ def _upload_partial_progress_async():
     threading.Thread(target=_worker, daemon=True).start()
 
 
-def run_unified_slot_scheduler(jobs: List[Dict], num_gpus: int, slots_per_gpu: int):
+def run_unified_slot_scheduler(jobs: List[Dict], num_gpus: int, slots_per_gpu: int, allow_retry: bool = True):
     """
     Unified dynamic VRAM-slot scheduler across all GPUs with ZERO stage-barrier idle time:
       - `base` jobs consume 1 slot  (e.g., 2 concurrent base jobs per 64GB GPU = 4 parallel!)
@@ -335,6 +338,16 @@ def run_unified_slot_scheduler(jobs: List[Dict], num_gpus: int, slots_per_gpu: i
 
     for t in threads:
         t.join()
+
+    # Retry failed jobs once if budget remains
+    if allow_retry and STATE["failed_jobs"] and has_budget():
+        failed_ids = set(STATE["failed_jobs"])
+        retry_jobs = [j for j in jobs if j["id"] in failed_ids]
+        if retry_jobs:
+            log(f"[RETRY] Re-running {len(retry_jobs)} failed job(s) once: {[j['id'] for j in retry_jobs]}")
+            STATE["failed_jobs"] = []
+            write_status()
+            run_unified_slot_scheduler(retry_jobs, num_gpus, slots_per_gpu, allow_retry=False)
 
 
 def run_stage3_and_upload() -> bool:
