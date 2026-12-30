@@ -158,7 +158,8 @@ def upload_to_gdrive(file_path: Path, subfolder: str = GDRIVE_SUBFOLDER, max_ret
     for attempt in range(1, max_retries + 1):
         try:
             r = requests.post(WEBHOOK_URL, json=payload, timeout=180)
-            if r.status_code == 200 and '"status":"success"' in r.text.replace(" ", ""):
+            compact = r.text.replace(" ", "").lower()
+            if r.status_code == 200 and ('"status":"ok"' in compact or '"status":"success"' in compact):
                 log(f"[UPLOAD OK] {file_path.name} -> Google Drive ({subfolder})")
                 return True
             log(f"[UPLOAD RETRY {attempt}] {file_path.name}: HTTP {r.status_code} {r.text[:160]}")
@@ -219,6 +220,8 @@ def run_job(job: Dict, gpu_id: int) -> bool:
         env["CONT_V2_LAMBDA"] = "0.015"
     else:
         env["CONT_V2_LAMBDA"] = "0.03"
+    if job["dataset"] == "sroie":
+        env["SROIE_WORD_LEVEL_BOXES"] = os.environ.get("SROIE_WORD_LEVEL_BOXES", "1")
 
     log_path = TMP_DIR / f"examiner_{jid}.log"
     cmd = ["bash", "scripts/run_ablation_suite.sh", job["dataset"], job["variant"], job["mode"]]

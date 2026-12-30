@@ -96,7 +96,7 @@ class Sroie(datasets.GeneratorBasedBuilder):
     """SROIE 2019 receipt entity extraction dataset."""
 
     BUILDER_CONFIGS = [
-        SroieConfig(name="sroie", version=datasets.Version("1.0.0"), description="SROIE 2019 dataset"),
+        SroieConfig(name="sroie", version=datasets.Version("1.1.0"), description="SROIE 2019 dataset"),
     ]
 
     def _info(self):
@@ -139,7 +139,7 @@ class Sroie(datasets.GeneratorBasedBuilder):
         logger.info("Generating SROIE examples from = %s", filepath)
         ann_dir = os.path.join(filepath, "tagged")
         img_dir = os.path.join(filepath, "images")
-        use_word_boxes = os.environ.get("SROIE_WORD_LEVEL_BOXES", "0") == "1"
+        use_word_boxes = os.environ.get("SROIE_WORD_LEVEL_BOXES", "1") == "1"
 
         for guid, fname in enumerate(sorted(os.listdir(ann_dir))):
             if not fname.endswith(".json"):

@@ -217,6 +217,7 @@ for DS in funsd cord sroie; do
         (
             HF_DATASETS_CACHE="$SHARED_HF_CACHE" HF_DATASETS_TRUST_REMOTE_CODE=1 \
             PRETOKENIZED_PT_DIR="$PRETOKENIZED_PT_DIR" BUILD_PRETOKENIZED_PT=1 EXIT_AFTER_PT_CACHE=1 \
+            SROIE_WORD_LEVEL_BOXES=1 \
             CUDA_VISIBLE_DEVICES="" \
             python examples/run_funsd_cord.py \
                 --dataset_name "$DS" --do_train --do_eval --do_predict \
