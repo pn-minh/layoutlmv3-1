@@ -352,80 +352,125 @@ def main():
     # Set seed before initializing model.
     set_seed(training_args.seed)
 
-    _ld_kwargs = {"cache_dir": model_args.cache_dir}
-    if "trust_remote_code" in inspect.signature(load_dataset).parameters:
-        _ld_kwargs["trust_remote_code"] = True
-
-    if data_args.dataset_name == 'funsd':
-        import layoutlmft.data.funsd
-        datasets = load_dataset(os.path.abspath(layoutlmft.data.funsd.__file__), **_ld_kwargs)
-    elif data_args.dataset_name == 'cord':
-        import layoutlmft.data.cord
-        datasets = load_dataset(os.path.abspath(layoutlmft.data.cord.__file__), **_ld_kwargs)
-    elif data_args.dataset_name == 'sroie':
-        import layoutlmft.data.sroie
-        datasets = load_dataset(os.path.abspath(layoutlmft.data.sroie.__file__), **_ld_kwargs)
-    else:
-        raise NotImplementedError(f"Unsupported dataset_name: {data_args.dataset_name}")
-
-    # Leakage-free validation split creation (strictly BEFORE tokenization and model selection).
-    # - CORD keeps its official `validation` split (100 docs).
-    # - FUNSD (149 train) and SROIE (626 train) deterministically split train -> (train, validation).
-    # - The official `test` split is NEVER touched during checkpoint or hyperparameter selection.
-    if data_args.use_heldout_val:
-        if "validation" in datasets and len(datasets["validation"]) > 0:
-            logger.info(
-                f"[CLEAN-VAL] Using official validation split for {data_args.dataset_name}: "
-                f"train={len(datasets['train'])}, val={len(datasets['validation'])}, test={len(datasets['test'])}"
-            )
-        else:
-            split_ratio = float(data_args.val_split_ratio)
-            if not (0.0 < split_ratio < 0.5):
-                raise ValueError(f"Invalid val_split_ratio={split_ratio}; expected (0, 0.5)")
-            split_res = datasets["train"].train_test_split(
-                test_size=split_ratio, seed=int(data_args.val_split_seed), shuffle=True
-            )
-            datasets["train"] = split_res["train"]
-            datasets["validation"] = split_res["test"]
-            logger.info(
-                f"[CLEAN-VAL] Created held-out split for {data_args.dataset_name} "
-                f"(ratio={split_ratio}, seed={data_args.val_split_seed}): "
-                f"train={len(datasets['train'])}, val={len(datasets['validation'])}, test={len(datasets['test'])}"
-            )
-
-    if training_args.do_train:
-        column_names = datasets["train"].column_names
-        features = datasets["train"].features
-    else:
-        column_names = datasets["test"].column_names
-        features = datasets["test"].features
-
-    text_column_name = "words" if "words" in column_names else "tokens"
-
-    label_column_name = (
-        f"{data_args.task_name}_tags" if f"{data_args.task_name}_tags" in column_names else column_names[1]
+    # Pre-tokenized RAM-disk .pt cache (eliminates redundant single-thread PNG decoding across 84 seeds!)
+    pt_dir = os.environ.get("PRETOKENIZED_PT_DIR", "").strip()
+    build_pt_cache = (os.environ.get("BUILD_PRETOKENIZED_PT", "0") == "1") and bool(pt_dir)
+    exit_after_pt_cache = (os.environ.get("EXIT_AFTER_PT_CACHE", "0") == "1")
+    val_ratio_tag = f"{data_args.val_split_ratio:.2f}" if data_args.dataset_name != "cord" else "official"
+    pt_cache_file = (
+        os.path.join(
+            pt_dir,
+            f"{data_args.dataset_name}_hv{int(data_args.use_heldout_val)}_r{val_ratio_tag}"
+            f"_s{data_args.val_split_seed}_pad{int(data_args.pad_to_max_length)}"
+            f"_sz{data_args.input_size}_lat{int(data_args.label_all_tokens)}.pt",
+        )
+        if pt_dir
+        else ""
+    )
+    use_pt_cache = (
+        bool(pt_cache_file)
+        and os.path.isfile(pt_cache_file)
+        and not data_args.overwrite_cache
+        and data_args.max_train_samples is None
+        and data_args.max_val_samples is None
+        and data_args.max_test_samples is None
     )
 
-    remove_columns = column_names
-
-    # In the event the labels are not a `Sequence[ClassLabel]`, we will need to go through the dataset to get the
-    # unique labels.
-    def get_label_list(labels):
-        unique_labels = set()
-        for label in labels:
-            unique_labels = unique_labels | set(label)
-        label_list = list(unique_labels)
-        label_list.sort()
-        return label_list
-
-    if isinstance(features[label_column_name].feature, ClassLabel):
-        label_list = features[label_column_name].feature.names
-        # No need to convert the labels since they are already ints.
-        label_to_id = {i: i for i in range(len(label_list))}
+    if use_pt_cache:
+        t_pt = time.time()
+        try:
+            blob = torch.load(pt_cache_file, map_location="cpu", weights_only=False)
+        except TypeError:
+            blob = torch.load(pt_cache_file, map_location="cpu")
+        label_list = blob["label_list"]
+        num_labels = len(label_list)
+        train_dataset = blob["train"]
+        eval_dataset = blob["eval"]
+        test_dataset = blob["test"]
+        print(
+            f"[PT-CACHE] Fast-loaded {data_args.dataset_name} from {pt_cache_file} "
+            f"(train={len(train_dataset)}, eval={len(eval_dataset)}, test={len(test_dataset)}) "
+            f"in {time.time() - t_pt:.2f}s",
+            flush=True,
+        )
     else:
-        label_list = get_label_list(datasets["train"][label_column_name])
-        label_to_id = {l: i for i, l in enumerate(label_list)}
-    num_labels = len(label_list)
+        _ld_kwargs = {"cache_dir": model_args.cache_dir}
+        if "trust_remote_code" in inspect.signature(load_dataset).parameters:
+            _ld_kwargs["trust_remote_code"] = True
+
+        if data_args.dataset_name == 'funsd':
+            import layoutlmft.data.funsd
+            datasets = load_dataset(os.path.abspath(layoutlmft.data.funsd.__file__), **_ld_kwargs)
+        elif data_args.dataset_name == 'cord':
+            import layoutlmft.data.cord
+            datasets = load_dataset(os.path.abspath(layoutlmft.data.cord.__file__), **_ld_kwargs)
+        elif data_args.dataset_name == 'sroie':
+            import layoutlmft.data.sroie
+            datasets = load_dataset(os.path.abspath(layoutlmft.data.sroie.__file__), **_ld_kwargs)
+        else:
+            raise NotImplementedError(f"Unsupported dataset_name: {data_args.dataset_name}")
+
+        # Leakage-free validation split creation (strictly BEFORE tokenization and model selection).
+        # - CORD keeps its official `validation` split (100 docs).
+        # - FUNSD (149 train) and SROIE (626 train) deterministically split train -> (train, validation).
+        # - The official `test` split is NEVER touched during checkpoint or hyperparameter selection.
+        if data_args.use_heldout_val:
+            if "validation" in datasets and len(datasets["validation"]) > 0:
+                logger.info(
+                    f"[CLEAN-VAL] Using official validation split for {data_args.dataset_name}: "
+                    f"train={len(datasets['train'])}, val={len(datasets['validation'])}, test={len(datasets['test'])}"
+                )
+            else:
+                split_ratio = float(data_args.val_split_ratio)
+                if not (0.0 < split_ratio < 0.5):
+                    raise ValueError(f"Invalid val_split_ratio={split_ratio}; expected (0, 0.5)")
+                split_res = datasets["train"].train_test_split(
+                    test_size=split_ratio, seed=int(data_args.val_split_seed), shuffle=True
+                )
+                datasets["train"] = split_res["train"]
+                datasets["validation"] = split_res["test"]
+                logger.info(
+                    f"[CLEAN-VAL] Created held-out split for {data_args.dataset_name} "
+                    f"(ratio={split_ratio}, seed={data_args.val_split_seed}): "
+                    f"train={len(datasets['train'])}, val={len(datasets['validation'])}, test={len(datasets['test'])}"
+                )
+
+        if training_args.do_train:
+            column_names = datasets["train"].column_names
+            features = datasets["train"].features
+        else:
+            column_names = datasets["test"].column_names
+            features = datasets["test"].features
+
+        text_column_name = "words" if "words" in column_names else "tokens"
+
+        label_column_name = (
+            f"{data_args.task_name}_tags" if f"{data_args.task_name}_tags" in column_names else column_names[1]
+        )
+
+        remove_columns = column_names
+
+        # In the event the labels are not a `Sequence[ClassLabel]`, we will need to go through the dataset to get the
+        # unique labels.
+        def get_label_list(labels):
+            unique_labels = set()
+            for label in labels:
+                unique_labels = unique_labels | set(label)
+            label_list = list(unique_labels)
+            label_list.sort()
+            return label_list
+
+        if isinstance(features[label_column_name].feature, ClassLabel):
+            label_list = features[label_column_name].feature.names
+            # No need to convert the labels since they are already ints.
+            label_to_id = {i: i for i in range(len(label_list))}
+        else:
+            label_list = get_label_list(datasets["train"][label_column_name])
+            label_to_id = {l: i for i, l in enumerate(label_list)}
+        num_labels = len(label_list)
+
+    # Re-seed right before model initialization so per-seed weights/shuffling are deterministic
+    set_seed(training_args.seed)
 
     # Load pretrained model and tokenizer
     #
@@ -643,9 +688,9 @@ def main():
             block_ids_orig = compute_block_ids(bbox)
             column_ids_orig = compute_column_ids(bbox, x_threshold=50)
 
-            # NEW: recover segment boundaries (giữ nguyên code cũ)
+            # NEW: recover segment boundaries (always compute when building shared .pt cache)
             word_seg_id = None
-            if getattr(data_args, "use_segment_head", False):
+            if getattr(data_args, "use_segment_head", False) or build_pt_cache:
                 word_seg_id = []
                 seg_counter = -1
                 prev_bbox_tuple = None
@@ -719,69 +764,117 @@ def main():
         tokenized_inputs["column_ids"] = column_ids_all
         tokenized_inputs["entity_ids"] = entity_ids_all  # NEW
 
-        if getattr(data_args, "use_segment_head", False):
+        if getattr(data_args, "use_segment_head", False) or build_pt_cache:
             tokenized_inputs["seg_id"] = seg_ids
         if data_args.visual_embed:
             tokenized_inputs["images"] = images
 
         return tokenized_inputs
 
-    if training_args.do_train:
-        if "train" not in datasets:
-            raise ValueError("--do_train requires a train dataset")
-        train_dataset = datasets["train"]
-        if data_args.max_train_samples is not None:
-            train_dataset = train_dataset.select(range(data_args.max_train_samples))
-        train_dataset = train_dataset.map(
-            tokenize_and_align_labels,
-            batched=True,
-            remove_columns=remove_columns,
-            num_proc=data_args.preprocessing_num_workers,
-            load_from_cache_file=not data_args.overwrite_cache,
-        )
-        
-
-    if training_args.do_eval:
-        if data_args.use_heldout_val and "validation" in datasets:
-            validation_name = "validation"
-        elif "validation" in datasets and data_args.use_heldout_val:
-            validation_name = "validation"
-        else:
-            validation_name = "test"
-        if validation_name not in datasets:
-            raise ValueError(f"--do_eval requires a '{validation_name}' dataset")
-        eval_dataset = datasets[validation_name]
-        if data_args.max_val_samples is not None:
-            eval_dataset = eval_dataset.select(range(data_args.max_val_samples))
-        eval_dataset = eval_dataset.map(
-            tokenize_and_align_labels,
-            batched=True,
-            remove_columns=remove_columns,
-            num_proc=data_args.preprocessing_num_workers,
-            load_from_cache_file=not data_args.overwrite_cache,
-        )
-
-    if training_args.do_predict:
-        if "test" not in datasets:
-            raise ValueError("--do_predict requires a test dataset")
-        if (
-            training_args.do_eval
-            and not data_args.use_heldout_val
-            and data_args.max_val_samples == data_args.max_test_samples
-        ):
-            # Legacy mode: eval already mapped datasets["test"] identically -> reuse
-            test_dataset = eval_dataset
-        else:
-            test_dataset = datasets["test"]
-            if data_args.max_test_samples is not None:
-                test_dataset = test_dataset.select(range(data_args.max_test_samples))
-            test_dataset = test_dataset.map(
+    if not use_pt_cache:
+        if training_args.do_train:
+            if "train" not in datasets:
+                raise ValueError("--do_train requires a train dataset")
+            train_dataset = datasets["train"]
+            if data_args.max_train_samples is not None:
+                train_dataset = train_dataset.select(range(data_args.max_train_samples))
+            train_dataset = train_dataset.map(
                 tokenize_and_align_labels,
                 batched=True,
                 remove_columns=remove_columns,
                 num_proc=data_args.preprocessing_num_workers,
                 load_from_cache_file=not data_args.overwrite_cache,
             )
+
+        if training_args.do_eval:
+            if data_args.use_heldout_val and "validation" in datasets:
+                validation_name = "validation"
+            elif "validation" in datasets and data_args.use_heldout_val:
+                validation_name = "validation"
+            else:
+                validation_name = "test"
+            if validation_name not in datasets:
+                raise ValueError(f"--do_eval requires a '{validation_name}' dataset")
+            eval_dataset = datasets[validation_name]
+            if data_args.max_val_samples is not None:
+                eval_dataset = eval_dataset.select(range(data_args.max_val_samples))
+            eval_dataset = eval_dataset.map(
+                tokenize_and_align_labels,
+                batched=True,
+                remove_columns=remove_columns,
+                num_proc=data_args.preprocessing_num_workers,
+                load_from_cache_file=not data_args.overwrite_cache,
+            )
+
+        if training_args.do_predict:
+            if "test" not in datasets:
+                raise ValueError("--do_predict requires a test dataset")
+            if (
+                training_args.do_eval
+                and not data_args.use_heldout_val
+                and data_args.max_val_samples == data_args.max_test_samples
+            ):
+                # Legacy mode: eval already mapped datasets["test"] identically -> reuse
+                test_dataset = eval_dataset
+            else:
+                test_dataset = datasets["test"]
+                if data_args.max_test_samples is not None:
+                    test_dataset = test_dataset.select(range(data_args.max_test_samples))
+                test_dataset = test_dataset.map(
+                    tokenize_and_align_labels,
+                    batched=True,
+                    remove_columns=remove_columns,
+                    num_proc=data_args.preprocessing_num_workers,
+                    load_from_cache_file=not data_args.overwrite_cache,
+                )
+
+        if build_pt_cache and not os.path.isfile(pt_cache_file):
+            os.makedirs(pt_dir, exist_ok=True)
+            keep_pt_keys = [
+                "input_ids",
+                "attention_mask",
+                "bbox",
+                "labels",
+                "line_ids",
+                "block_ids",
+                "column_ids",
+                "seg_id",
+                "entity_ids",
+                "images",
+            ]
+
+            def _to_tensor_list(hf_ds):
+                out_list = []
+                for idx in range(len(hf_ds)):
+                    row = hf_ds[idx]
+                    item = {}
+                    for k in keep_pt_keys:
+                        if k not in row:
+                            continue
+                        dt = torch.float16 if k == "images" else torch.long
+                        item[k] = torch.as_tensor(row[k], dtype=dt)
+                    out_list.append(item)
+                return out_list
+
+            t_save = time.time()
+            blob = {
+                "label_list": list(label_list),
+                "train": _to_tensor_list(train_dataset) if training_args.do_train else [],
+                "eval": _to_tensor_list(eval_dataset) if training_args.do_eval else [],
+                "test": _to_tensor_list(test_dataset) if training_args.do_predict else [],
+            }
+            tmp_pt = pt_cache_file + ".tmp"
+            torch.save(blob, tmp_pt)
+            os.replace(tmp_pt, pt_cache_file)
+            mb = os.path.getsize(pt_cache_file) / (1024.0 * 1024.0)
+            print(
+                f"[PT-CACHE] Saved {pt_cache_file} ({mb:.1f} MB, "
+                f"train={len(blob['train'])}, eval={len(blob['eval'])}, test={len(blob['test'])}) "
+                f"in {time.time() - t_save:.2f}s",
+                flush=True,
+            )
+            if exit_after_pt_cache:
+                return
 
     # GPU-VRAM-resident dataset cache + fast HBM2e collator for high-VRAM / narrow-PCIe GPUs (e.g. CMP 170HX 64GB)
     use_vram_cache = (
@@ -1091,11 +1184,13 @@ def main():
                             {"params": nodec, "lr": group_lr, "weight_decay": 0.0}
                         )
 
-                self.optimizer = torch.optim.AdamW(
-                    optimizer_grouped_parameters,
-                    betas=(self.args.adam_beta1, self.args.adam_beta2),
-                    eps=self.args.adam_epsilon,
-                )
+                adamw_kwargs = {
+                    "betas": (self.args.adam_beta1, self.args.adam_beta2),
+                    "eps": self.args.adam_epsilon,
+                }
+                if torch.cuda.is_available() and "fused" in inspect.signature(torch.optim.AdamW).parameters:
+                    adamw_kwargs["fused"] = True
+                self.optimizer = torch.optim.AdamW(optimizer_grouped_parameters, **adamw_kwargs)
             return self.optimizer
 
     # Callback to print real-time step progress, loss, and estimated time to finish (ETA),

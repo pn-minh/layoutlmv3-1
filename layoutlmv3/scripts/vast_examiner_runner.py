@@ -47,9 +47,10 @@ GDRIVE_SUBFOLDER = os.environ.get("GDRIVE_SUBFOLDER", "Experiments & Logs")
 MAX_WALLCLOCK_HOURS = float(os.environ.get("MAX_WALLCLOCK_HOURS", "10.0"))
 AUTO_DESTROY = os.environ.get("AUTO_DESTROY", "1").strip() in ("1", "true", "True", "yes")
 OFFLINE_MODE = os.environ.get("OFFLINE_MODE", "0").strip() in ("1", "true", "True", "yes")
-BASE_JOBS_PER_GPU = int(os.environ.get("BASE_JOBS_PER_GPU", "1"))
+BASE_JOBS_PER_GPU = int(os.environ.get("BASE_JOBS_PER_GPU", "2"))
 LARGE_JOBS_PER_GPU = int(os.environ.get("LARGE_JOBS_PER_GPU", "1"))
 CELL_TIMEOUT_SEC = int(os.environ.get("CELL_TIMEOUT_SEC", "10800"))
+SLOTS_PER_GPU = max(1, BASE_JOBS_PER_GPU)
 
 
 def _default_workspace_dir() -> Path:
@@ -207,6 +208,7 @@ def run_job(job: Dict, gpu_id: int) -> bool:
     env["SEEDS_OVERRIDE"] = job.get("seeds", "42 123 1993")
     env["SAVE_BEST_CHECKPOINT"] = "1" if job.get("save_ckpt", False) else "0"
     env["SHARED_HF_CACHE"] = os.environ.get("SHARED_HF_CACHE", "/dev/shm/hf_shared_cache")
+    env["PRETOKENIZED_PT_DIR"] = os.environ.get("PRETOKENIZED_PT_DIR", "/dev/shm/pretokenized_pt")
     env["HF_HOME"] = os.environ.get("HF_HOME", "/dev/shm/hf_home")
     env["HF_DATASETS_TRUST_REMOTE_CODE"] = "1"
     env["TMPDIR"] = str(TMP_DIR)
@@ -244,34 +246,93 @@ def run_job(job: Dict, gpu_id: int) -> bool:
     return ok
 
 
-def run_stage(stage_name: str, jobs: List[Dict], num_gpus: int, jobs_per_gpu: int):
-    log(f"\n================ {stage_name} ({len(jobs)} jobs) ================")
-    STATE["pipeline_status"] = stage_name
+def _upload_partial_progress_async():
+    """Package completed summaries into Examiner_FollowUp_Partial_Progress.zip and upload in background."""
+    def _worker():
+        try:
+            zp = WORKSPACE_DIR / "Examiner_FollowUp_Partial_Progress.zip"
+            tmp_zp = WORKSPACE_DIR / "Examiner_FollowUp_Partial_Progress.zip.tmp"
+            with zipfile.ZipFile(tmp_zp, "w", zipfile.ZIP_DEFLATED) as zf:
+                if CLEANVAL_DIR.exists():
+                    for p in sorted(CLEANVAL_DIR.glob("*_summary.json")):
+                        zf.write(p, arcname=f"cleanval/{p.name}")
+                if LIVE_STATUS_PATH.exists():
+                    zf.write(LIVE_STATUS_PATH, arcname=LIVE_STATUS_PATH.name)
+            os.replace(tmp_zp, zp)
+            upload_to_gdrive(zp, max_retries=3)
+        except Exception as e:
+            log(f"[PARTIAL BACKUP WARN] {e}")
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def run_unified_slot_scheduler(jobs: List[Dict], num_gpus: int, slots_per_gpu: int):
+    """
+    Unified dynamic VRAM-slot scheduler across all GPUs with ZERO stage-barrier idle time:
+      - `base` jobs consume 1 slot  (e.g., 2 concurrent base jobs per 64GB GPU = 4 parallel!)
+      - `large` jobs consume all `slots_per_gpu` slots (1 dedicated 64GB GPU per large job!)
+    All base jobs are queued first, followed by all large jobs. As soon as a GPU finishes its
+    last base job and frees all slots, it immediately pulls the first large job.
+    """
+    log(
+        f"\n================ UNIFIED_VRAM_SLOT_SCHEDULER "
+        f"({len(jobs)} jobs | GPUs={num_gpus} | slots/GPU={slots_per_gpu}) ================"
+    )
+    STATE["pipeline_status"] = "RUNNING_UNIFIED_QUEUE"
     write_status()
 
-    q = queue.Queue()
-    for j in jobs:
-        q.put(j)
+    cond = threading.Condition()
+    pending = list(jobs)
+    free_slots = [slots_per_gpu for _ in range(num_gpus)]
+    active_count = 0
+    last_backup_count = 0
 
-    def worker(gpu_id: int):
-        while True:
-            try:
-                job = q.get_nowait()
-            except queue.Empty:
-                return
-            if not has_budget():
-                STATE["skipped_due_to_budget"].append(job["id"])
-                q.task_done()
-                continue
+    def _run_and_release(job: Dict, gpu_id: int, need_slots: int):
+        nonlocal active_count, last_backup_count
+        try:
             run_job(job, gpu_id)
-            q.task_done()
+        finally:
+            with cond:
+                free_slots[gpu_id] += need_slots
+                active_count -= 1
+                done_now = len(STATE["completed_jobs"])
+                if done_now >= last_backup_count + 6:
+                    last_backup_count = done_now
+                    _upload_partial_progress_async()
+                cond.notify_all()
 
-    threads = []
-    for g in range(num_gpus):
-        for _ in range(max(1, jobs_per_gpu)):
-            t = threading.Thread(target=worker, args=(g,), daemon=True)
-            t.start()
-            threads.append(t)
+    threads: List[threading.Thread] = []
+    with cond:
+        while pending or active_count > 0:
+            if not has_budget():
+                for rem in pending:
+                    STATE["skipped_due_to_budget"].append(rem["id"])
+                pending.clear()
+                if active_count == 0:
+                    break
+                cond.wait(timeout=5.0)
+                continue
+
+            dispatched = False
+            for idx, job in enumerate(list(pending)):
+                need = slots_per_gpu if job["variant"] == "large" else 1
+                # Prefer the GPU with the most free slots (and lowest index on ties)
+                cand = [g for g in range(num_gpus) if free_slots[g] >= need]
+                if not cand:
+                    continue
+                gpu_id = max(cand, key=lambda g: (free_slots[g], -g))
+                pending.pop(idx)
+                free_slots[gpu_id] -= need
+                active_count += 1
+                t = threading.Thread(target=_run_and_release, args=(job, gpu_id, need), daemon=True)
+                t.start()
+                threads.append(t)
+                dispatched = True
+                break
+
+            if not dispatched:
+                cond.wait(timeout=5.0)
+
     for t in threads:
         t.join()
 
@@ -376,8 +437,8 @@ def main():
     )
 
     try:
-        # Stage 1A: Leakage-free progressive ablation on FUNSD-base & CORD-base (save seed42 ckpt for stress test)
-        s1_base = [
+        all_jobs = [
+            # All 14 `base` jobs first (1 slot each -> 4 concurrent across 2x 64GB CMP 170HX!)
             {"id": "funsd_base_baseline", "dataset": "funsd", "variant": "base", "mode": "baseline",            "save_ckpt": True},
             {"id": "funsd_base_scm",      "dataset": "funsd", "variant": "base", "mode": "scm_only",            "save_ckpt": True},
             {"id": "funsd_base_scm_hpe",  "dataset": "funsd", "variant": "base", "mode": "scm_hpe"},
@@ -388,11 +449,11 @@ def main():
             {"id": "cord_base_scm_hpe",   "dataset": "cord",  "variant": "base", "mode": "scm_hpe"},
             {"id": "cord_base_full",      "dataset": "cord",  "variant": "base", "mode": "full"},
             {"id": "cord_base_4mod",      "dataset": "cord",  "variant": "base", "mode": "contrastive_v2_best", "save_ckpt": True},
-        ]
-        run_stage("STAGE_1A_CLEANVAL_BASE_PROGRESSIVE", s1_base, num_gpus, BASE_JOBS_PER_GPU)
-
-        # Stage 1B: Leakage-free progressive ablation on FUNSD-large & CORD-large
-        s1_large = [
+            {"id": "sroie_base_baseline", "dataset": "sroie", "variant": "base", "mode": "baseline"},
+            {"id": "sroie_base_scm",      "dataset": "sroie", "variant": "base", "mode": "scm_only"},
+            {"id": "sroie_base_full",     "dataset": "sroie", "variant": "base", "mode": "full"},
+            {"id": "sroie_base_4mod",     "dataset": "sroie", "variant": "base", "mode": "contrastive_v2_best"},
+            # All 14 `large` jobs next (all slots per GPU -> 1 dedicated GPU per job, zero stage barrier!)
             {"id": "funsd_large_baseline", "dataset": "funsd", "variant": "large", "mode": "baseline"},
             {"id": "funsd_large_scm",      "dataset": "funsd", "variant": "large", "mode": "scm_only"},
             {"id": "funsd_large_scm_hpe",  "dataset": "funsd", "variant": "large", "mode": "scm_hpe"},
@@ -403,25 +464,12 @@ def main():
             {"id": "cord_large_scm_hpe",   "dataset": "cord",  "variant": "large", "mode": "scm_hpe"},
             {"id": "cord_large_full",      "dataset": "cord",  "variant": "large", "mode": "full"},
             {"id": "cord_large_4mod",      "dataset": "cord",  "variant": "large", "mode": "contrastive_v2_best"},
-        ]
-        run_stage("STAGE_1B_CLEANVAL_LARGE_PROGRESSIVE", s1_large, num_gpus, LARGE_JOBS_PER_GPU)
-
-        # Stage 2: Third Benchmark Dataset — SROIE (90/10 train/val -> 347 untouched test)
-        s2_base = [
-            {"id": "sroie_base_baseline", "dataset": "sroie", "variant": "base", "mode": "baseline"},
-            {"id": "sroie_base_scm",      "dataset": "sroie", "variant": "base", "mode": "scm_only"},
-            {"id": "sroie_base_full",     "dataset": "sroie", "variant": "base", "mode": "full"},
-            {"id": "sroie_base_4mod",     "dataset": "sroie", "variant": "base", "mode": "contrastive_v2_best"},
-        ]
-        run_stage("STAGE_2A_SROIE_BASE", s2_base, num_gpus, BASE_JOBS_PER_GPU)
-
-        s2_large = [
             {"id": "sroie_large_baseline", "dataset": "sroie", "variant": "large", "mode": "baseline"},
             {"id": "sroie_large_scm",      "dataset": "sroie", "variant": "large", "mode": "scm_only"},
             {"id": "sroie_large_full",     "dataset": "sroie", "variant": "large", "mode": "full"},
             {"id": "sroie_large_4mod",     "dataset": "sroie", "variant": "large", "mode": "contrastive_v2_best"},
         ]
-        run_stage("STAGE_2B_SROIE_LARGE", s2_large, num_gpus, LARGE_JOBS_PER_GPU)
+        run_unified_slot_scheduler(all_jobs, num_gpus, SLOTS_PER_GPU)
     finally:
         ok = run_stage3_and_upload()
         STATE["pipeline_status"] = "COMPLETE" if ok else "COMPLETE_UPLOAD_WARN"

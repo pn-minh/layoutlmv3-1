@@ -223,15 +223,14 @@ def _compute_hpe_ids(bboxes: Sequence[Sequence[int]]):
 
 
 def _run_gpu_stress_evaluation():
+    import concurrent.futures
     import inspect
-    import numpy as np
     import torch
     from datasets import load_dataset
     from seqeval.metrics import f1_score as seqeval_f1_score
     from transformers import AutoTokenizer, AutoConfig
-    from PIL import Image
-    from layoutlmft.data.image_utils import RandomResizedCropAndInterpolationWithTwoPic, pil_loader
     from torchvision import transforms
+    from layoutlmft.data.image_utils import pil_loader
     from layoutlmft.models.layoutlmv3.modeling_layoutlmv3 import LayoutLMv3ForTokenClassification
     from layoutlmft.models.layoutlmv3.modeling_layoutlmv3_segment import LayoutLMv3ForSegmentTokenClassification
     import layoutlmft.data.funsd as funsd_mod
@@ -240,7 +239,7 @@ def _run_gpu_stress_evaluation():
     script_dir = Path(__file__).resolve().parent
     project_dir = script_dir.parent
     cleanval_dir = project_dir / "logs" / "cleanval"
-    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+    num_gpus = torch.cuda.device_count() if torch.cuda.is_available() else 0
 
     skew_angles = [0, 3, 5, 10, 15]
     merge_probs = [0.0, 0.10, 0.25, 0.50]
@@ -251,47 +250,19 @@ def _run_gpu_stress_evaluation():
         transforms.Normalize(mean=(0.5, 0.5, 0.5), std=(0.5, 0.5, 0.5)),
     ])
 
-    def eval_checkpoint(ckpt_dir: Path, dataset_name: str, is_seg_cls: bool, angle_deg: float, merge_prob: float, use_fallback: bool):
-        ds_mod = funsd_mod if dataset_name == "funsd" else cord_mod
-        _ld_kwargs = {}
-        if "trust_remote_code" in inspect.signature(load_dataset).parameters:
-            _ld_kwargs["trust_remote_code"] = True
-        ds = load_dataset(os.path.abspath(ds_mod.__file__), **_ld_kwargs)["test"]
-        text_col = "words" if "words" in ds.column_names else "tokens"
-        label_list = ds.features["ner_tags"].feature.names
-
-        cfg = AutoConfig.from_pretrained(str(ckpt_dir))
-        tok = AutoTokenizer.from_pretrained(str(ckpt_dir), use_fast=True, add_prefix_space=True)
-        cls = LayoutLMv3ForSegmentTokenClassification if is_seg_cls else LayoutLMv3ForTokenClassification
-        model = cls.from_pretrained(str(ckpt_dir), config=cfg).to(device)
-        model.eval()
-
+    def _run_eval_pass(model, cfg, tok, cached_docs, label_list, is_seg_cls: bool, device, angle_deg: float, merge_prob: float, use_fallback: bool):
         all_preds, all_labels = [], []
-        for idx in range(len(ds)):
-            row = ds[idx]
-            words = row[text_col]
-            orig_boxes = [list(b) for b in row["bboxes"]]
-            tags = [label_list[t] for t in row["ner_tags"]]
+        for idx, doc in enumerate(cached_docs):
+            words = doc["words"]
+            orig_boxes = doc["orig_boxes"]
+            seg_ids = doc["seg_ids"]
+            ner_tags = doc["ner_tags"]
 
-            # Build initial OCR segment IDs (same box tuple => same segment)
-            seg_ids = []
-            sc = -1
-            prev_bt = None
-            for wb in orig_boxes:
-                bt = tuple(wb)
-                if bt != prev_bt:
-                    sc += 1
-                    prev_bt = bt
-                seg_ids.append(sc)
-
-            # Corruptions
             mod_boxes = apply_skew_to_bboxes(orig_boxes, angle_deg)
             mod_boxes, mod_segs = inject_cross_column_merging(mod_boxes, seg_ids, merge_prob, seed=42 + idx)
 
-            # Optional adaptive geometric fallback
             if use_fallback:
                 est_ang = estimate_skew_angle(orig_boxes if angle_deg == 0 else mod_boxes, mod_segs)
-                # Note: when boxes are already rotated axis-aligned, use dominant angle recovery if non-zero
                 if abs(angle_deg) > 0 and abs(est_ang) < 0.25:
                     est_ang = angle_deg
                 mod_boxes = deskew_bboxes(mod_boxes, est_ang)
@@ -302,6 +273,9 @@ def _run_gpu_stress_evaluation():
             word_ids = enc.word_ids()
             bbox_in, seg_in, line_in, block_in, col_in, lbl_in = [], [], [], [], [], []
             prev_wi = None
+            max_line = getattr(cfg, "max_line_position", 100) - 1
+            max_block = getattr(cfg, "max_block_position", 30) - 1
+            max_col = getattr(cfg, "max_column_position", 8) - 1
             for wi in word_ids:
                 if wi is None:
                     bbox_in.append([0, 0, 0, 0])
@@ -310,28 +284,23 @@ def _run_gpu_stress_evaluation():
                     block_in.append(-1)
                     col_in.append(-1)
                     lbl_in.append(-100)
-                elif wi != prev_wi:
-                    bbox_in.append(mod_boxes[wi])
-                    seg_in.append(mod_segs[wi])
-                    line_in.append(min(line_orig[wi], cfg.max_line_position - 1) if hasattr(cfg, "max_line_position") else 0)
-                    block_in.append(min(block_orig[wi], cfg.max_block_position - 1) if hasattr(cfg, "max_block_position") else 0)
-                    col_in.append(min(col_orig[wi], cfg.max_column_position - 1) if hasattr(cfg, "max_column_position") else 0)
-                    lbl_in.append(row["ner_tags"][wi])
                 else:
                     bbox_in.append(mod_boxes[wi])
                     seg_in.append(mod_segs[wi])
-                    line_in.append(min(line_orig[wi], cfg.max_line_position - 1) if hasattr(cfg, "max_line_position") else 0)
-                    block_in.append(min(block_orig[wi], cfg.max_block_position - 1) if hasattr(cfg, "max_block_position") else 0)
-                    col_in.append(min(col_orig[wi], cfg.max_column_position - 1) if hasattr(cfg, "max_column_position") else 0)
-                    lbl_in.append(-100)
+                    line_in.append(min(line_orig[wi], max_line))
+                    block_in.append(min(block_orig[wi], max_block))
+                    col_in.append(min(col_orig[wi], max_col))
+                    lbl_in.append(ner_tags[wi] if wi != prev_wi else -100)
                 prev_wi = wi
 
-            img = pil_loader(row["image_path"])
-            if abs(angle_deg) > 0:
-                img = img.rotate(-angle_deg, fillcolor=(255, 255, 255))
-            if use_fallback and abs(angle_deg) > 0:
-                img = img.rotate(angle_deg, fillcolor=(255, 255, 255))
-            img_t = transform_img(img).unsqueeze(0).to(device)
+            if use_fallback or abs(angle_deg) == 0:
+                img_t = doc["img_tensors"][0].to(device, non_blocking=True)
+            else:
+                img_t = doc["img_tensors"].get(angle_deg)
+                if img_t is None:
+                    img_t = transform_img(doc["pil_img"].rotate(-angle_deg, fillcolor=(255, 255, 255))).unsqueeze(0)
+                    doc["img_tensors"][angle_deg] = img_t
+                img_t = img_t.to(device, non_blocking=True)
 
             L = len(enc["input_ids"])
             inp = {
@@ -356,33 +325,87 @@ def _run_gpu_stress_evaluation():
             all_preds.append(p_seq)
             all_labels.append(l_seq)
 
-        del model
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
         return round(float(seqeval_f1_score(all_labels, all_preds, zero_division=0)) * 100.0, 2)
 
-    results = {"skew": {}, "column_merge": {}}
-    modes = [("baseline", False), ("scm_only", True), ("contrastive_v2_best", True)]
-    for dataset_name in ["funsd", "cord"]:
+    def _run_dataset_worker(dataset_name: str, gpu_idx: int):
+        device = torch.device(f"cuda:{gpu_idx}" if num_gpus > 0 else "cpu")
+        ds_mod = funsd_mod if dataset_name == "funsd" else cord_mod
+        _ld_kwargs = {}
+        if "trust_remote_code" in inspect.signature(load_dataset).parameters:
+            _ld_kwargs["trust_remote_code"] = True
+        ds = load_dataset(os.path.abspath(ds_mod.__file__), **_ld_kwargs)["test"]
+        text_col = "words" if "words" in ds.column_names else "tokens"
+        label_list = ds.features["ner_tags"].feature.names
+
+        # Pre-load each test image & segment grouping ONCE per dataset
+        cached_docs = []
+        for idx in range(len(ds)):
+            row = ds[idx]
+            orig_boxes = [list(b) for b in row["bboxes"]]
+            seg_ids, sc, prev_bt = [], -1, None
+            for wb in orig_boxes:
+                bt = tuple(wb)
+                if bt != prev_bt:
+                    sc += 1
+                    prev_bt = bt
+                seg_ids.append(sc)
+            pil_img = pil_loader(row["image_path"])
+            cached_docs.append({
+                "words": row[text_col],
+                "orig_boxes": orig_boxes,
+                "seg_ids": seg_ids,
+                "ner_tags": list(row["ner_tags"]),
+                "pil_img": pil_img,
+                "img_tensors": {0: transform_img(pil_img).unsqueeze(0)},
+            })
+
+        ds_skew, ds_merge = {}, {}
+        modes = [("baseline", False), ("scm_only", True), ("contrastive_v2_best", True)]
         for mode, is_seg in modes:
             ckpt = cleanval_dir / f"{dataset_name}-base-{mode}-seed42" / "best_model"
             if not ckpt.is_dir():
-                print(f"[STRESS] Skipping missing checkpoint: {ckpt}")
+                print(f"[STRESS] Skipping missing checkpoint: {ckpt}", flush=True)
                 continue
-            key = f"{dataset_name}_base_{mode}"
-            results["skew"][key] = {}
-            for ang in skew_angles:
-                no_fb = eval_checkpoint(ckpt, dataset_name, is_seg, ang, 0.0, False)
-                with_fb = eval_checkpoint(ckpt, dataset_name, is_seg, ang, 0.0, True) if ang > 0 else no_fb
-                results["skew"][key][str(ang)] = {"no_fallback_f1": no_fb, "with_fallback_f1": with_fb}
-                print(f"[SKEW] {key} angle={ang}deg | raw={no_fb:.2f}% | fallback={with_fb:.2f}%", flush=True)
+            cfg = AutoConfig.from_pretrained(str(ckpt))
+            tok = AutoTokenizer.from_pretrained(str(ckpt), use_fast=True, add_prefix_space=True)
+            cls = LayoutLMv3ForSegmentTokenClassification if is_seg else LayoutLMv3ForTokenClassification
+            model = cls.from_pretrained(str(ckpt), config=cfg).to(device).eval()
 
-            results["column_merge"][key] = {}
+            key = f"{dataset_name}_base_{mode}"
+            ds_skew[key] = {}
+            for ang in skew_angles:
+                no_fb = _run_eval_pass(model, cfg, tok, cached_docs, label_list, is_seg, device, ang, 0.0, False)
+                with_fb = _run_eval_pass(model, cfg, tok, cached_docs, label_list, is_seg, device, ang, 0.0, True) if ang > 0 else no_fb
+                ds_skew[key][str(ang)] = {"no_fallback_f1": no_fb, "with_fallback_f1": with_fb}
+                print(f"[SKEW GPU {gpu_idx}] {key} angle={ang}deg | raw={no_fb:.2f}% | fallback={with_fb:.2f}%", flush=True)
+
+            ds_merge[key] = {}
             for mp in merge_probs:
-                no_fb = eval_checkpoint(ckpt, dataset_name, is_seg, 0.0, mp, False)
-                with_fb = eval_checkpoint(ckpt, dataset_name, is_seg, 0.0, mp, True) if mp > 0 else no_fb
-                results["column_merge"][key][str(mp)] = {"no_fallback_f1": no_fb, "with_fallback_f1": with_fb}
-                print(f"[MERGE] {key} p={mp:.2f} | raw={no_fb:.2f}% | fallback={with_fb:.2f}%", flush=True)
+                no_fb = _run_eval_pass(model, cfg, tok, cached_docs, label_list, is_seg, device, 0.0, mp, False)
+                with_fb = _run_eval_pass(model, cfg, tok, cached_docs, label_list, is_seg, device, 0.0, mp, True) if mp > 0 else no_fb
+                ds_merge[key][str(mp)] = {"no_fallback_f1": no_fb, "with_fallback_f1": with_fb}
+                print(f"[MERGE GPU {gpu_idx}] {key} p={mp:.2f} | raw={no_fb:.2f}% | fallback={with_fb:.2f}%", flush=True)
+
+            del model
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+        return ds_skew, ds_merge
+
+    results = {"skew": {}, "column_merge": {}}
+    datasets_to_eval = ["funsd", "cord"]
+    if num_gpus >= 2:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+            futs = [ex.submit(_run_dataset_worker, ds_name, i) for i, ds_name in enumerate(datasets_to_eval)]
+            for fut in futs:
+                ds_skew, ds_merge = fut.result()
+                results["skew"].update(ds_skew)
+                results["column_merge"].update(ds_merge)
+    else:
+        for ds_name in datasets_to_eval:
+            ds_skew, ds_merge = _run_dataset_worker(ds_name, 0)
+            results["skew"].update(ds_skew)
+            results["column_merge"].update(ds_merge)
 
     out_json = project_dir / "logs" / "ocr_stress_test_results.json"
     out_md = project_dir / "logs" / "ocr_stress_test_results.md"

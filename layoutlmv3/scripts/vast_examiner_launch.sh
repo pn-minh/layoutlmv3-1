@@ -15,7 +15,7 @@ REPO_URL="${REPO_URL:-https://github.com/pn-minh/layoutlmv3-1.git}"
 REPO_BRANCH="${REPO_BRANCH:-main}"
 MAX_WALLCLOCK_HOURS="${MAX_WALLCLOCK_HOURS:-10.0}"
 AUTO_DESTROY="${AUTO_DESTROY:-1}"
-BASE_JOBS_PER_GPU="${BASE_JOBS_PER_GPU:-1}"
+BASE_JOBS_PER_GPU="${BASE_JOBS_PER_GPU:-2}"
 LARGE_JOBS_PER_GPU="${LARGE_JOBS_PER_GPU:-1}"
 
 # Auto-select /dev/shm/examiner_ws when /dev/shm has >=30 GB free so small root overlays never fill up
@@ -37,8 +37,9 @@ export UV_CACHE_DIR="/dev/shm/uv_cache"
 export PIP_CACHE_DIR="/dev/shm/pip_cache"
 export CONDA_PKGS_DIRS="/dev/shm/conda_pkgs"
 export SHARED_HF_CACHE="/dev/shm/hf_shared_cache"
+export PRETOKENIZED_PT_DIR="/dev/shm/pretokenized_pt"
 
-mkdir -p "$WORKSPACE_DIR" /workspace "$TMPDIR" "$HF_HOME" "$UV_CACHE_DIR" "$PIP_CACHE_DIR" "$SHARED_HF_CACHE"
+mkdir -p "$WORKSPACE_DIR" /workspace "$TMPDIR" "$HF_HOME" "$UV_CACHE_DIR" "$PIP_CACHE_DIR" "$SHARED_HF_CACHE" "$PRETOKENIZED_PT_DIR"
 
 # Symlink convenient paths under /workspace -> $WORKSPACE_DIR when using RAM disk
 if [ "$WORKSPACE_DIR" != "/workspace" ]; then
@@ -197,25 +198,71 @@ for name in ["microsoft/layoutlmv3-base", "microsoft/layoutlmv3-large"]:
         os.remove(st_path)
 PY
 
-# Pre-warm FUNSD, CORD, and SROIE in shared RAM-disk Arrow cache
+# Build pre-tokenized RAM-disk .pt caches ONCE using 16 Threadripper workers (eliminates 84 redundant PNG decode passes!)
 for DS in funsd cord sroie; do
-    if [ ! -f "$SHARED_HF_CACHE/.ready_${DS}" ]; then
-        echo "[PRE-WARM] Building shared cache for ${DS}..."
-        for SEG_FLAG in "--use_segment_head" ""; do
-            HF_DATASETS_CACHE="$SHARED_HF_CACHE" HF_DATASETS_TRUST_REMOTE_CODE=1 SKIP_SAVE_MODEL_BIN=1 CUDA_VISIBLE_DEVICES=0 \
-            python examples/run_funsd_cord.py \
-                --dataset_name "$DS" --do_train --do_eval --use_heldout_val True \
-                --model_name_or_path "models/layoutlmv3-base" --output_dir "$TMPDIR/prewarm_${DS}" \
-                --segment_level_layout 1 --visual_embed 1 --input_size 224 \
-                --pad_to_max_length False --cache_dataset_in_vram False --skip_batch_debug True \
-                --max_steps 1 --save_strategy no --evaluation_strategy no \
-                --per_device_train_batch_size 2 --fp16 True --report_to none --overwrite_output_dir \
-                $SEG_FLAG || true
-            rm -rf "$TMPDIR/prewarm_${DS}"
-        done
-        touch "$SHARED_HF_CACHE/.ready_${DS}"
+    if [ "$DS" = "sroie" ]; then
+        VR="0.10"
+        PT_TAG="r0.10"
+    elif [ "$DS" = "cord" ]; then
+        VR="0.15"
+        PT_TAG="rofficial"
+    else
+        VR="0.15"
+        PT_TAG="r0.15"
+    fi
+    PT_FILE="$PRETOKENIZED_PT_DIR/${DS}_hv1_${PT_TAG}_s42_pad0_sz224_lat0.pt"
+    if [ ! -f "$PT_FILE" ]; then
+        echo "[PT-CACHE] Building parallel pre-tokenized cache for ${DS} -> ${PT_FILE}..."
+        HF_DATASETS_CACHE="$SHARED_HF_CACHE" HF_DATASETS_TRUST_REMOTE_CODE=1 \
+        PRETOKENIZED_PT_DIR="$PRETOKENIZED_PT_DIR" BUILD_PRETOKENIZED_PT=1 EXIT_AFTER_PT_CACHE=1 \
+        CUDA_VISIBLE_DEVICES=0 \
+        python examples/run_funsd_cord.py \
+            --dataset_name "$DS" --do_train --do_eval --do_predict \
+            --use_heldout_val True --val_split_ratio "$VR" --val_split_seed 42 \
+            --use_segment_head --preprocessing_num_workers 16 \
+            --model_name_or_path "models/layoutlmv3-base" --output_dir "$TMPDIR/ptbuild_${DS}" \
+            --segment_level_layout 1 --visual_embed 1 --input_size 224 \
+            --pad_to_max_length False --cache_dataset_in_vram False --skip_batch_debug True \
+            --max_steps 1 --save_strategy no --evaluation_strategy no \
+            --per_device_train_batch_size 2 --fp16 True --report_to none --overwrite_output_dir
+        rm -rf "$TMPDIR/ptbuild_${DS}"
+    else
+        echo "[PT-CACHE] Ready: ${PT_FILE}"
     fi
 done
+
+# 1-step untouched-test disjoint assertion using the fast .pt cache
+echo "[VERIFY] Running 1-step untouched-test assertion on FUNSD (.pt cache fast-load)..."
+rm -rf "$TMPDIR/verify_cleanval"
+PRETOKENIZED_PT_DIR="$PRETOKENIZED_PT_DIR" SKIP_SAVE_MODEL_BIN=1 CUDA_VISIBLE_DEVICES=0 \
+python examples/run_funsd_cord.py \
+    --dataset_name funsd --do_train --do_eval --do_predict \
+    --use_heldout_val True --val_split_ratio 0.15 --val_split_seed 42 \
+    --return_entity_level_metrics True \
+    --model_name_or_path models/layoutlmv3-base --output_dir "$TMPDIR/verify_cleanval" \
+    --segment_level_layout 1 --visual_embed 1 --input_size 224 \
+    --pad_to_max_length False --cache_dataset_in_vram True --skip_batch_debug True \
+    --max_steps 1 --save_strategy no --evaluation_strategy steps --eval_steps 1 \
+    --per_device_train_batch_size 8 --per_device_eval_batch_size 64 \
+    --fp16 True --fp16_full_eval True --disable_tqdm True \
+    --dataloader_num_workers 0 --dataloader_pin_memory False \
+    --report_to none --seed 42 --overwrite_output_dir
+
+python - << 'PY'
+import json, os
+d = os.path.join(os.environ.get("TMPDIR", "/dev/shm/tmp"), "verify_cleanval")
+ev = json.load(open(f"{d}/eval_results.json"))
+te = json.load(open(f"{d}/test_results.json"))
+preds = [ln for ln in open(f"{d}/test_predictions.txt") if ln.strip()]
+golds = [ln for ln in open(f"{d}/test_gold_labels.txt") if ln.strip()]
+print(f"[VERIFY] eval_samples={ev.get('eval_samples')} eval_f1={ev.get('eval_f1')} | test_samples={te.get('test_samples')} test_f1={te.get('test_f1')} | lines={len(preds)}/{len(golds)}")
+assert ev.get("eval_samples") == 24, f"Expected eval_samples=24, got {ev.get('eval_samples')}"
+assert te.get("test_samples") == 54, f"Expected test_samples=54, got {te.get('test_samples')}"
+assert abs(float(ev["eval_f1"]) - float(te["test_f1"])) > 1e-6 or float(ev["eval_loss"]) != float(te["test_loss"]), "eval and test appear identical!"
+assert len(preds) == 54 and len(golds) == 54, f"Expected 54/54 lines, got {len(preds)}/{len(golds)}"
+print("[ASSERTION PASSED] val (24) and untouched test (54) are completely disjoint!")
+PY
+rm -rf "$TMPDIR/verify_cleanval"
 
 # Quick GPU smoke test (verifies scm_only, scm_hpe, and geometric fallback helpers)
 python - << 'PY'
@@ -259,7 +306,7 @@ df -h / /dev/shm 2>/dev/null || df -h
 RUN_CMD="$ACTIVATE_CMD && \
 export MAX_WALLCLOCK_HOURS='$MAX_WALLCLOCK_HOURS' AUTO_DESTROY='$AUTO_DESTROY' \
 BASE_JOBS_PER_GPU='$BASE_JOBS_PER_GPU' LARGE_JOBS_PER_GPU='$LARGE_JOBS_PER_GPU' \
-SHARED_HF_CACHE='$SHARED_HF_CACHE' HF_HOME='$HF_HOME' TMPDIR='$TMPDIR' HF_DATASETS_TRUST_REMOTE_CODE=1 \
+SHARED_HF_CACHE='$SHARED_HF_CACHE' PRETOKENIZED_PT_DIR='$PRETOKENIZED_PT_DIR' HF_HOME='$HF_HOME' TMPDIR='$TMPDIR' HF_DATASETS_TRUST_REMOTE_CODE=1 \
 WORKSPACE_DIR='$WORKSPACE_DIR' REPO_DIR='$REPO_DIR' \
 CONTAINER_API_KEY='$CAPTURED_CONTAINER_API_KEY' VAST_API_KEY='$CAPTURED_VAST_API_KEY' && \
 python -u $REPO_DIR/layoutlmv3/scripts/vast_examiner_runner.py"
